@@ -18,34 +18,81 @@ def _get(url, timeout=20):
         return json.loads(r.read().decode())
 
 
-def search(query="", limit=30):
-    """Search HF for piper-style voice repos. Returns [{id, likes, downloads}].
+LANG_PATTERNS = {
+    "english": r"(^|[-_/])(en[-_]?[-_]|eng[-_/])(?!\w)|en_US|en_GB",
+    "japanese": r"(^|[-_/])(ja[-_]|jp[-_])|japanese|[\u3040-\u30ff]",
+    "chinese": r"(^|[-_/])(zh[-_]|cn[-_])|chinese|[\u4e00-\u9fff]",
+    "german": r"(^|[-_/])(de[-_]|german)",
+    "french": r"(^|[-_/])(fr[-_]|french)",
+    "spanish": r"(^|[-_/])(es[-_]|es_ES|spanish)",
+    "italian": r"(^|[-_/])(it[-_]|italian)",
+    "portuguese": r"(^|[-_/])(pt[-_]|br[-_]|portuguese|brazil)",
+    "russian": r"(^|[-_/])(ru[-_]|russian)",
+    "korean": r"(^|[-_/])(ko[-_]|korean)|[\uAC00-\uD7AF]",
+    "polish": r"(^|[-_/])(pl[-_]|polish|polski)",
+    "turkish": r"(^|[-_/])(tr[-_]|turkish)",
+    "dutch": r"(^|[-_/])(nl[-_]|dutch)",
+    "arabic": r"(^|[-_/])(ar[-_]|arabic)",
+    "hindi": r"(^|[-_/])(hi[-_]|hindi)",
+}
 
-    Tries the query verbatim first, then query+"piper"; returns [] when
-    neither matches (no silent fallback to a generic popular list).
+
+def _langs_of(entry):
+    import re
+    text = entry["id"].lower() + " " + " ".join(entry.get("tags") or []).lower()
+    found = [lang for lang, pat in LANG_PATTERNS.items()
+             if re.search(pat, text)]
+    return found
+
+
+_HUB = {"ts": 0.0, "entries": []}
+
+
+def _hub(force=False):
+    """Full list of piper-model repos on HF (cached 10 min).
+
+    HF's search API is single-token only (multi-word queries return zero),
+    so we pull the clean single-word result sets once and filter locally.
     """
-    queries = [query.strip()] if query.strip() else ["piper"]
-    if "piper" not in queries[0].lower():
-        queries.append(queries[0] + " piper")
-    out = []
-    for q in queries:
+    import time
+    if not force and time.time() - _HUB["ts"] < 600 and _HUB["entries"]:
+        return _HUB["entries"]
+    seen, out = set(), []
+    for token in ("piper", "vits-piper", "piper-tts", "piper-voices"):
         try:
-            models = _get(f"{API}/models?search={urllib.parse.quote(q)}&limit={limit * 2}&full=false")
+            models = _get(f"{API}/models?search={token}&limit=1000&full=false")
         except Exception:
             models = []
-        out = []
         for m in models:
             mid = m.get("id", "")
-            if "/" not in mid:
+            if "/" not in mid or mid in seen:
                 continue
-            out.append({
-                "id": mid,
-                "likes": m.get("likes", 0) or 0,
-                "downloads": m.get("downloads", 0) or 0,
-            })
-        if out:
-            break
-    out.sort(key=lambda x: (-(x["likes"] or 0), -(x["downloads"] or 0)))
+            seen.add(mid)
+            e = {"id": mid,
+                 "likes": m.get("likes", 0) or 0,
+                 "downloads": m.get("downloads", 0) or 0}
+            e["langs"] = _langs_of(e)
+            out.append(e)
+    if out:
+        _HUB["ts"] = time.time()
+        _HUB["entries"] = out
+    return out
+
+
+def search(query="", limit=30, lang="", sort="best"):
+    """Filter the cached piper hub locally. Returns [{id, likes, downloads, langs}]."""
+    entries = _hub()
+    toks = [t for t in (query or "").lower().split() if t]
+    out = [e for e in entries
+           if all(t in e["id"].lower() or t in " ".join(e["langs"]) for t in toks)]
+    if lang:
+        out = [e for e in out if lang in e["langs"]]
+    if sort == "likes":
+        out.sort(key=lambda x: -x["likes"])
+    elif sort == "downloads":
+        out.sort(key=lambda x: -x["downloads"])
+    else:
+        out.sort(key=lambda x: (-(x["likes"] or 0), -(x["downloads"] or 0)))
     return out[:limit]
 
 

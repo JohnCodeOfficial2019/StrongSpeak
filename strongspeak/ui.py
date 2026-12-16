@@ -76,7 +76,7 @@ class Handler(BaseHTTPRequestHandler):
             elif u.path == "/api/state":
                 self._send(200, self._state())
             elif u.path == "/api/search":
-                self._send(200, hf.search(q.get("q", [""])[0]))
+                self._send(200, hf.search(q.get("q", [""])[0], lang=q.get("lang", [""])[0], sort=q.get("sort", ["best"])[0]))
             elif u.path == "/api/repo":
                 self._send(200, hf.voices_in_repo(q.get("repo", [""])[0]))
             else:
@@ -308,6 +308,14 @@ animation:pop .18s ease}
 .knob output{color:var(--acc2);font-weight:800}
 .knob input[type=range]{width:100%;accent-color:var(--acc);margin-top:6px}
 .knob .hint{font-size:11px;color:#6b7488;margin-top:2px}
+.filters{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.filters select{background:var(--card);border:1px solid var(--line);color:var(--tx);
+border-radius:10px;padding:8px 12px;font-size:13px;outline:none;cursor:pointer}
+.filters select:focus{border-color:var(--acc)}
+.steps{display:grid;gap:10px}
+.step{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;font-size:13.5px;color:var(--dim)}
+.step b{color:var(--tx)}
+.step.warn{border-color:#4d3a1f}
 .empty{text-align:center;color:var(--dim);padding:50px 0;font-size:14px}
 .empty .big{font-size:36px;margin-bottom:8px}
 .footbar{display:flex;gap:10px;margin-top:22px;flex-wrap:wrap}
@@ -318,7 +326,8 @@ animation:pop .18s ease}
 <div class=tabs>
 <button id=t-cat class=on onclick="tab('cat')">✨ Built-in voices</button>
 <button id=t-srch onclick="tab('srch')">🔎 Community voices</button>
-<button id=t-knb onclick="tab('knb')">🎚️ Tuning</button></div>
+<button id=t-knb onclick="tab('knb')">🎚️ Tuning</button>
+<button id=t-trn onclick="tab('trn')">🎭 Train a voice</button></div>
 <div id=p-cat>
 <div class=search>
 <svg width=16 height=16 viewBox="0 0 24 24" fill=none stroke=#98a1b3 stroke-width=2><circle cx="11" cy="11" r="7"/><<path d="m21 21 -4.3 -4.3"/></svg>
@@ -330,9 +339,23 @@ animation:pop .18s ease}
 <div class=search>
 <svg width=16 height=16 viewBox="0 0 24 24" fill=none stroke=#98a1b3 stroke-width=2><circle cx="11" cy="11" r="7"/><<path d="m21 21 -4.3 -4.3"/></svg>
 <input id=sq placeholder="Search HuggingFace… try: japanese, german male, robot, anime…"
- onkeydown="if(event.key==='Enter')doSearch()"></div>
-<div class=head-l>Community Piper voices hosted on huggingface.co — preview before you install. Press Enter to search.</div>
+ onkeydown="if(event.key==='Enter')doSearch()" oninput="clearTimeout(window._sdt);window._sdt=setTimeout(()=>{if(document.getElementById('sq').value.trim())doSearch()},500)"></div>
+<div class=filters>
+<select id=flang><option value="">Any language</option></select>
+<select id=fsort><option value=best>Sort: best</option><option value=likes>Sort: most liked</option><option value=downloads>Sort: most downloaded</option></select>
+<span class=head-l style=margin:0>Community Piper voices on huggingface.co — preview before you install.</span></div>
 <div id=hits></div></div>
+<div id=p-trn style=display:none>
+<div class=head-l style=font-size:15px;color:var(--tx);font-weight:700>Want a character voice that nobody has uploaded yet? You can train one — here is the whole recipe.</div>
+<div class=steps>
+<div class=step><b>0 · Check first 🤞</b><br>Search the <a href=# onclick="tab('srch');document.getElementById('sq').focus();return false" style=color:var(--acc2)>Community voices</a> tab and huggingface.co for “&lt;your character&gt; RVC” — famous characters (Goku, Trump, GLaDOS, …) usually already have trained models. Skip to step 4 if you find one.</div>
+<div class=step><b>1 · Collect audio 🎧</b><br>You need <b>10–60 minutes of clean speech</b> by the character: anime episodes, game dialogue, audiobooks, interviews. Only their voice — avoid songs, crowd noise, long music beds. More clean audio beats more total audio.</div>
+<div class=step><b>2 · Clean it 🧹</b><br>Strip background music/noise with <b>UVR5</b> (free, works on CPU) — search “Ultimate Vocal Remover”. Cut silences; slice into 5–30s clips. Applio (next step) does the slicing for you.</div>
+<div class=step><b>3 · Train with Applio 🏋️</b><br>Use <a href=https://github.com/IAHispano/Applio target=_blank style=color:var(--acc2)>Applio</a> — the beginner-friendly RVC trainer. Training needs an NVIDIA GPU, but their <b>free Google Colab notebook</b> handles that: upload your clips to the dataset folder, click Train (~30–60 min), audition it against a test clip, export <b>model.pth</b> (+ .index file).</div>
+<div class=step><b>4 · Plug it into StrongSpeak 🔌</b><br>Run <code style="background:var(--card2);padding:2px 6px;border-radius:6px">ssp rvc --pth yourmodel.pth</code> — it prints the exact steps to install the conversion server. Your PC’s CPU converts speech in ~1s per message (training is the only part that needs a GPU).</div>
+<div class=step><b>5 · Dial it in 🎛</b><br>The base Piper voice stays underneath — pick one close to the character’s pitch (deep male → ryan/joe, female → amy, Japanese → an Japanese base), then use the <b>PITCH</b> slider: a deep female character from a male base ≈ −3 to −5, a tall male ≈ +1 to +4. NOISE_W is attitude. Test → adjust → done.</div>
+<div class=step warn><b>⚖️ Be decent ⚖️</b><br>Keep character/celebrity voice models for personal & fan projects. Don’t impersonate real people to deceive, scam, or put words in their mouths — and some voice actors are actively having takedown requests sent, so keep it private if you’re unsure.</div>
+</div></div>
 <div id=p-knb style=display:none>
 <div class=knobs id=knobs></div>
 <div class=footbar>
@@ -356,7 +379,7 @@ async function refresh(){S=await j('/api/state');const cur=document.getElementBy
  else{const v=S.status.strongspeak_voice;cur.innerHTML=(v&&v!=='None')
  ?'current voice<br><b>'+(v.split('/').pop().replace('.onnx',''))+'</b>':'no voice set yet'}
  catList();if(S.platform==='win32')winCards()}
-function tab(t){for(const p of['cat','srch','knb']){
+function tab(t){for(const p of['cat','srch','knb','trn']){
  document.getElementById('p-'+p).style.display=p===t?'block':'none';
  document.getElementById('t-'+p).className=p===t?'on':''}
  if(t==='knb')knobForm()}
@@ -396,17 +419,27 @@ function winCards(){const c=document.getElementById('cat');c.innerHTML='';
   if(cur&&v.name.toLowerCase().includes(cur)){const bb=document.createElement('span');
    bb.className='badge-cur';bb.textContent='ACTIVE';d.appendChild(bb)}
   c.appendChild(d)}}
-async function doSearch(){const q=document.getElementById('sq').value.trim();if(!q)return;
+const LANGS=['english','japanese','chinese','german','french','spanish','italian','portuguese','russian','korean','polish','turkish','dutch','arabic','hindi'];
+(function(){const s=document.getElementById('flang');
+ for(const l of LANGS){const o=document.createElement('option');o.value=l;o.textContent=l;
+  o.textContent=l[0].toUpperCase()+l.slice(1);s.appendChild(o)}
+ s.onchange=doSearch;document.getElementById('fsort').onchange=doSearch})();
+async function doSearch(){const q=document.getElementById('sq').value.trim();
+ const lang=document.getElementById('flang').value,sort=document.getElementById('fsort').value;
  const t=toast('🔎 searching huggingface.co…','wait',0);
- try{const h=await j('/api/search?q='+encodeURIComponent(q));
+ try{const all=await j('/api/search?q='+encodeURIComponent(q)+'&sort='+sort);
+  const h=lang?all.filter(r=>(r.langs||[]).includes(lang)):all;
   const e=document.getElementById('hits');
-  if(!h.length){e.innerHTML='<div class=empty><div class=big>🤷</div>no repos matched — try one keyword</div>';t.remove();return}
-  e.innerHTML='<div class=head-l>'+h.length+' voice repos found</div>';
+  if(!h.length){e.innerHTML='<div class=empty><div class=big>🤷</div>'+
+   (lang&&all.length?'none of the '+all.length+' results look like '+lang+' — try “Any language”'
+   :'no piper voices matched <b>'+q+'</b> — try a language, accent or name<br><span style=font-size:12.5px>character voices (Goku, GLaDOS, Trump…) are usually <b>RVC</b> models, not piper — check the 🎭 Train a voice tab</span>')+'</div>';t.remove();return}
+  e.innerHTML='<div class=head-l>'+h.length+' voice repos found'+(lang&&h.length<all.length?' (filtered from '+all.length+')':'')+'</div>';
   const g=document.createElement('div');g.className='grid';e.appendChild(g);
   for(const r of h)g.appendChild(card(r.id.split('/').slice(-1)[0],r.id,
-   [['♥ '+r.likes,''],['⬇ '+r.downloads,'']],
+   [[(r.langs&&r.langs[0])||'any lang','q'],['♥ '+r.likes,''],['⬇ '+r.downloads,'']],
    [['📂','Browse voices','',()=>browse(r.id)]]));
- }catch(err){toast('search failed: '+err.message,'err')}finally{t.remove()}}
+ }catch(err){toast('search failed: '+err.message,'err');
+  document.getElementById('hits').innerHTML='<div class=empty><div class=big>⚠️</div>search failed: '+err.message+'</div>'}finally{t.remove()}}
 async function browse(id){const t=toast('📂 listing '+id,'wait',0);
  try{const v=await j('/api/repo?repo='+encodeURIComponent(id));
   const key='box-'+id.replace(/\W/g,'_');let box=document.getElementById(key);

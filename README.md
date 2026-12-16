@@ -57,6 +57,13 @@ A local web page (nothing leaves your machine except model downloads):
 - **Tuning** tab: prosody knobs without editing files.
 - Test-through-system-voice button and full **Undo all** restore.
 
+### Want a character voice nobody made yet?
+
+See **[TRAINING.md](TRAINING.md)** — a beginner recipe for training your own
+RVC voice model (collect clips → clean with UVR5 → train free in Google
+Colab with Applio → `ssp rvc --pth`). The `ssp ui` "🎭 Train a voice" tab
+walks through the same steps.
+
 ### Adding custom models from the CLI
 
 `ssp add` resolves anything:
