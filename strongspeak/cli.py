@@ -30,6 +30,8 @@ def main(argv=None):
     p = sub.add_parser("ui", aliases=["web"], help="open the voice browser UI in your browser")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-browser", action="store_true")
+    p.add_argument("--lan", action="store_true",
+                   help="bind to LAN so sandboxed browsers (snap Firefox) can reach it")
 
     args = ap.parse_args(argv)
     if args.cmd is None:
@@ -44,7 +46,7 @@ def main(argv=None):
 
     if args.cmd == "ui":
         from .ui import serve
-        serve(port=args.port, open_browser=not args.no_browser)
+        serve(port=args.port, open_browser=not args.no_browser, lan=args.lan)
         return
 
     if sys.platform.startswith("linux"):

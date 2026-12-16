@@ -192,11 +192,34 @@ class Handler(BaseHTTPRequestHandler):
             return open(out, "rb").read()
 
 
-def serve(port=PORT, open_browser=True):
-    print(f"StrongSpeak UI: http://127.0.0.1:{port}   (Ctrl+C to stop)")
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+def _lan_ip():
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("8.8.8.8", 80))
+        return s.getsockname()[0]
+    except OSError:
+        return None
+    finally:
+        s.close()
+
+
+def serve(port=PORT, open_browser=True, lan=False):
+    host = "0.0.0.0" if lan else "127.0.0.1"
+    shown = _lan_ip() if lan else "127.0.0.1"
+    if shown is None:
+        shown = "127.0.0.1"
+    url = f"http://{shown}:{port}"
+    print(f"StrongSpeak UI: {url}   (Ctrl+C to stop)")
+    if lan:
+        print("  ^ reachable from other devices on your network; anyone on it can")
+        print("    change this machine's voice settings. Stop with Ctrl+C when done.")
+    else:
+        print("  (browser can't load it? snap Firefox & hardened browsers block")
+        print("   localhost — run:  ssp ui --lan   and open the printed LAN URL)")
+    srv = ThreadingHTTPServer((host, port), Handler)
     if open_browser:
-        threading.Timer(0.5, lambda: webbrowser.open(f"http://127.0.0.1:{port}")).start()
+        threading.Timer(0.5, lambda: webbrowser.open(url)).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

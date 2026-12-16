@@ -1,2 +1,2 @@
 """strongspeak - change your system TTS voice on Linux and Windows."""
-__version__ = "0.3.0"
+__version__ = "0.3.1"

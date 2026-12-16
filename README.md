@@ -47,6 +47,8 @@ Short forms: `v`=voices, `u`=use, `say`/`t`=test, `c`=config, `r`=restore, `s`=s
 
 ```bash
 ssp ui        # opens http://127.0.0.1:8765 in your browser
+ssp ui --lan  # sandboxed browsers (snap Firefox) cannot reach localhost:
+              # use this and open the printed http://<your-ip>:8765 URL
 ```
 
 A local web page (nothing leaves your machine except model downloads):
