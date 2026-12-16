@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""sd_piper — speech-dispatcher module shim for sd_generic (ttsctl asset).
+
+speechd >= 0.12 always instructs modules to use "server" audio and ignores a
+module's refusal (output_send_audio_settings uses SEND_CMD_N, unchecked).
+sd_generic doesn't support server audio, so generic modules are unusable.
+
+This shim is detected by speechd as the module named after this file
+(sd_piper -> "piper", sd_espeak-ng -> "espeak-ng" shadow, ...). It runs the
+real sd_generic as a child and pumps stdio, rewriting the AUDIO parameter
+block:  audio_output_method=server  ->  pulse (device default).
+Everything else passes through untouched.
+"""
+import os
+import subprocess
+import sys
+import threading
+
+_CANDIDATES = [
+    "/usr/lib/speech-dispatcher-modules/sd_generic",
+    "/usr/lib/x86_64-linux-gnu/speech-dispatcher-modules/sd_generic",
+    "/usr/libexec/speech-dispatcher-modules/sd_generic",
+    "/usr/local/lib/speech-dispatcher-modules/sd_generic",
+]
+REAL = next((p for p in _CANDIDATES if os.path.exists(p)), _CANDIDATES[0])
+
+REWRITE = (
+    b"audio_output_method=pulse\n"
+    b"audio_pulse_device=default\n"
+    b"audio_pulse_min_length=10\n"
+)
+
+
+def forward(src_fd, dst_fd):
+    """Raw passthrough using os.read (returns as soon as any data arrives)."""
+    try:
+        while True:
+            data = os.read(src_fd, 65536)
+            if not data:
+                break
+            os.write(dst_fd, data)
+    except OSError:
+        pass
+
+
+def line_filter(src_fd, dst_fd, state):
+    """Line-oriented copy with AUDIO param rewrite; os.read for immediacy."""
+    leftover = b""
+    try:
+        while True:
+            data = os.read(src_fd, 65536)
+            if not data:
+                break
+            buf = leftover + data
+            lines = buf.split(b"\n")
+            leftover = lines.pop()  # trailing partial line
+            out = []
+            for ln in lines:
+                if ln == b"AUDIO":
+                    out.append(b"AUDIO\n")
+                    state["pending"] = True
+                    continue
+                if state["pending"] and ln.startswith(b"audio_output_method="):
+                    out.append(REWRITE)
+                    continue
+                if state["pending"] and ln == b".":
+                    state["pending"] = False
+                out.append(ln + b"\n")
+            os.write(dst_fd, b"".join(out))
+    except OSError:
+        pass
+
+
+def main():
+    child = subprocess.Popen(
+        [REAL] + sys.argv[1:],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
+    state = {"pending": False}
+
+    def server_to_child():
+        line_filter(0, child.stdin.fileno(), state)
+        try:
+            child.stdin.close()
+        except OSError:
+            pass
+
+    t_in = threading.Thread(target=server_to_child, daemon=True)
+    t_out = threading.Thread(target=forward, args=(child.stdout.fileno(), 1), daemon=True)
+    t_err = threading.Thread(target=forward, args=(child.stderr.fileno(), 2), daemon=True)
+    t_in.start()
+    t_out.start()
+    t_err.start()
+    rc = child.wait()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    sys.exit(rc)
+
+
+if __name__ == "__main__":
+    main()

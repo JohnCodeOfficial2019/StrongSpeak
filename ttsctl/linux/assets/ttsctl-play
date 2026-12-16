@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# ttsctl-play — Piper TTS -> (optional RVC) -> PipeWire/Pulse playback.
+# Called by speech-dispatcher's generic module (text arrives as $1).
+# Config: ~/.config/ttsctl/config (KEY=value). All knobs optional.
+set -uo pipefail
+
+TEXT="${1:-$(cat)}"
+[ -z "${TEXT//[[:space:]]/}" ] && exit 0
+
+CFG="${TTSCTL_CONFIG:-$HOME/.config/ttsctl/config}"
+[ -f "$CFG" ] && . "$CFG"
+
+VOICE_FILE="${VOICE_FILE:-$HOME/.local/share/ttsctl/voices/default.onnx}"
+PIPER="${PIPER_BIN:-}"
+if [ -z "$PIPER" ]; then
+    PIPER="piper"
+    command -v piper >/dev/null 2>&1 || PIPER="$HOME/.local/bin/piper"
+    [ -x "$PIPER" ] || PIPER="$HOME/.local/share/pipx/venvs/piper-tts/bin/piper"
+fi
+
+PLAYER="${PLAYER:-}"
+if [ -z "$PLAYER" ]; then
+    for p in pw-play paplay aplay; do command -v "$p" >/dev/null 2>&1 && { PLAYER="$p"; break; }; done
+fi
+
+LOG="${TTSCTL_LOG:-$HOME/.local/state/ttsctl-play.log}"
+log() { echo "$(date '+%H:%M:%S') $*" >>"$LOG" 2>/dev/null || true; }
+log "say: $TEXT"
+
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/ttsctl.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT
+
+# ---- 1) Synthesize -----------------------------------------------------
+ARGS=()
+[ -n "${NOISE_SCALE:-}" ] && ARGS+=(--noise-scale "$NOISE_SCALE")
+[ -n "${NOISE_W:-}" ]     && ARGS+=(--noise-w-scale "$NOISE_W")
+[ -n "${LENGTH_SCALE:-}" ] && ARGS+=(--length-scale "$LENGTH_SCALE")
+
+TAKES="${BEST_TAKES:-1}"   # >1: keep the most energetic take (needs COMP=on recommended)
+for i in $(seq 1 "$TAKES"); do
+    "$PIPER" -m "$VOICE_FILE" "${ARGS[@]}" -f "$WORK/base$i.wav" >/dev/null 2>&1 <<<"$TEXT" || true
+done
+
+pick_take() {
+    [ "$TAKES" -eq 1 ] && { cp "$WORK/base1.wav" "$WORK/chosen.wav" 2>/dev/null || return 1; return 0; }
+    WORKDIR="$WORK" TAKES="$TAKES" python3 - <<'PYEOF'
+import glob, math, os, struct, wave
+cands = []
+wd = os.environ["WORKDIR"]
+n_take = int(os.environ.get("TAKES", "1"))
+for f in sorted(glob.glob(os.path.join(wd, "base*.wav"))):
+    try:
+        w = wave.open(f); n = w.getnframes()
+        if n < 400: continue
+        dur = n / w.getframerate()
+        data = w.readframes(n); w.close()
+        s = struct.unpack(f"<{len(data)//2}h", data)
+        rms = math.sqrt(sum(x*x for x in s[::16]) / max(1, len(s[::16])))
+        thr = rms * 0.05
+        voiced = sum(1 for x in s[::8] if abs(x) > thr) / max(1, len(s[::8]))
+        cands.append((f, dur, (rms / 32768.0) * (0.5 + voiced)))
+    except Exception:
+        pass
+if cands:
+    dmin = min(c[1] for c in cands)
+    pool = [c for c in cands if c[1] <= dmin * 1.35] or [min(cands, key=lambda c: c[1])]
+    best = max(pool, key=lambda c: c[2])
+    import shutil; shutil.copy(best[0], os.path.join(wd, "chosen.wav"))
+PYEOF
+}
+pick_take || { log "ERROR piper produced nothing"; echo "piper failed" >&2; exit 1; }
+
+if [ "${COMP:-off}" = "on" ]; then
+    if command -v ffmpeg >/dev/null 2>&1; then
+        ffmpeg -v error -i "$WORK/chosen.wav" -af \
+            "acompressor=threshold=${COMP_THR:--18}dB:ratio=${COMP_RATIO:-4}:attack=8:release=80,loudnorm=I=${LUFS:--15}:TP=-1.2" \
+            -ar "${SR:-22050}" "$WORK/base.wav" 2>>"$LOG" || cp "$WORK/chosen.wav" "$WORK/base.wav"
+    else
+        cp "$WORK/chosen.wav" "$WORK/base.wav"
+    fi
+else
+    cp "$WORK/chosen.wav" "$WORK/base.wav"
+fi
+
+# ---- 2) Optional RVC voice conversion (daemon socket) ------------------
+OUT="$WORK/base.wav"
+if [ -n "${RVC_SOCKET:-}" ] && [ -S "$RVC_SOCKET" ]; then
+    if RVC_SOCKET="$RVC_SOCKET" python3 - "$WORK/base.wav" "$WORK/conv.wav" <<'PYEOF'
+import json, os, socket, sys
+sock = os.environ.get("RVC_SOCKET") or os.path.join(
+    os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "ttsctl-rvc.sock")
+try:
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(120)
+    s.connect(sock)
+    s.sendall(json.dumps({"in": sys.argv[1], "out": sys.argv[2]}).encode())
+    ok = s.recv(4096) == b"OK"
+    s.close()
+    sys.exit(0 if ok else 1)
+except OSError:
+    sys.exit(1)
+PYEOF
+    then OUT="$WORK/conv.wav"; else log "WARN rvc failed; using raw piper audio"; fi
+fi
+
+# ---- 3) Optional post EQ + play ----------------------------------------
+FINAL="$WORK/final.wav"
+if [ -n "${EQ_DB:-}" ] && [ "$EQ_DB" != "0" ] && command -v ffmpeg >/dev/null 2>&1; then
+    ffmpeg -v error -i "$OUT" -af "highshelf=f=4500:g=${EQ_DB},alimiter=limit=0.92" "$FINAL" 2>>"$LOG" \
+        || cp "$OUT" "$FINAL"
+else
+    cp "$OUT" "$FINAL"
+fi
+
+if [ -n "${TTSCTL_OUTPUT:-}" ]; then
+    cp "$FINAL" "$TTSCTL_OUTPUT" && log "done output=$TTSCTL_OUTPUT" || log "done output=FAIL"
+    exit 0
+fi
+
+"$PLAYER" "$FINAL" 2>>"$LOG" && log "done rc=0" || log "done rc=FAIL"
