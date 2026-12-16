@@ -13,6 +13,16 @@ the app). *RVC* models are voice-converters — they take any voice and
 re-timbre it; that's how character voices like Goku are usually made. This
 guide makes an RVC model.
 
+## 0.5 — Shortcut: `ssp train`
+
+Have the audio on your PC? Skip manual slicing entirely:
+
+```bash
+ssp train MyVoice ~/clips/                  # validates, cleans, silence-slices, zips
+# ...train in the Colab below (step 3)...
+ssp train --finish MyVoice MyVoice.pth MyVoice.index   # installs + wires the model
+```
+
 ## 1 — Collect audio (the only hard part)
 **10–60 minutes of clean speech** by the character: anime episodes, game
 dialogue, interviews, audiobooks. Only their voice — avoid songs, crowd

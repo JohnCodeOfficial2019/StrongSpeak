@@ -9,6 +9,9 @@ def main(argv=None):
         prog=prog,
         description="Change your system TTS voice. Linux: Piper via speech-dispatcher "
                     "(works with Discord/Vesktop). Windows: manage default SAPI5/OneCore voices.")
+    ap.add_argument("-V", "--version", action="version",
+                    version="strongspeak " + __import__("importlib.metadata",
+                        fromlist=["version"]).version("strongspeak"))
     sub = ap.add_subparsers(dest="cmd")
 
     sub.add_parser("status", aliases=["s"], help="show current configuration")
