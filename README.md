@@ -18,11 +18,8 @@ Cross-platform CLI to make your desktop speak with a voice you actually like.
 # needs python3.8+
 pipx install .            # or: pip install .  /  python -m strongspeak.cli ...
 
-Or straight from GitHub:
-
-```
+# or straight from GitHub:
 pipx install git+https://github.com/JohnCodeOfficial2019/StrongSpeak.git
-```
 ```
 
 Linux prerequisites: `speech-dispatcher` and `piper`
@@ -31,24 +28,28 @@ or drop your own `piper` binary anywhere on PATH).
 
 ## Usage
 
+The short command is **`ssp`** (`strongspeak` is the long form). Bare `ssp` shows status.
+
 ```text
-strongspeak voices                  # curated Piper voice catalog
-strongspeak use ryan                # download + set default voice   (linux)
-strongspeak use amy --file my.onnx --json my.onnx.json   # local model
-strongspeak test "hello world"      # speak through the real system path
-strongspeak config NOISE_W 1.2      # prosody knobs (see below)
-strongspeak status                  # what's active, what's installed
-strongspeak restore                 # undo everything strongspeak changed (linux)
-strongspeak rvc --pth model.pth     # optional RVC conversion helper (linux)
+ssp v                     # voice catalog (linux) / installed voices (windows)
+ssp use ryan              # download + set default voice   (linux)
+ssp use amy --file my.onnx --json my.onnx.json   # local model
+ssp say "hello world"     # speak through the real system path
+ssp c NOISE_W 1.2         # prosody knobs (see below)
+ssp                       # status: what's active, what's installed
+ssp r                     # undo everything ssp changed (linux)
+ssp rvc --pth model.pth   # optional RVC conversion helper (linux)
 ```
+
+Short forms: `v`=voices, `u`=use, `say`/`t`=test, `c`=config, `r`=restore, `s`=status.
 
 On Windows the same verbs manage system voices:
 
 ```powershell
-strongspeak list                    # installed OneCore + SAPI5 voices
-strongspeak use zira                # set user default (verified by readback)
-strongspeak status                  # show current default
-strongspeak test "hi"               # speak a test line
+ssp v                     # installed OneCore + SAPI5 voices
+ssp use zira              # set user default (verified by readback)
+ssp                       # show current default
+ssp say "hi"              # speak a test line
 ```
 
 ## How it works on Linux (the hard-won bits)

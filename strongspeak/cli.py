@@ -1,35 +1,42 @@
 import argparse
+import os
 import sys
 
 
 def main(argv=None):
+    prog = os.path.basename(sys.argv[0] or "ssp")
     ap = argparse.ArgumentParser(
-        prog="strongspeak",
+        prog=prog,
         description="Change your system TTS voice. Linux: Piper via speech-dispatcher "
                     "(works with Discord/Vesktop). Windows: manage default SAPI5/OneCore voices.")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub = ap.add_subparsers(dest="cmd")
 
-    sub.add_parser("status", help="show current configuration")
-    sub.add_parser("voices", help="list bundled voice catalog")
-    p = sub.add_parser("list", help="(windows) list installed system voices")
-    p = sub.add_parser("use", help="download+set the default voice")
-    p.add_argument("voice", help="catalog name (see `strongspeak voices`), or Windows voice name")
+    sub.add_parser("status", aliases=["s"], help="show current configuration")
+    sub.add_parser("voices", aliases=["v", "list"], help="list voices (linux: catalog, windows: installed)")
+    p = sub.add_parser("use", aliases=["u", "set"], help="set the default voice")
+    p.add_argument("voice", help="catalog name (see `ssp v`), or Windows voice name")
     p.add_argument("--url", help="custom .onnx url (linux)")
     p.add_argument("--json-url", help="custom .onnx.json url (linux)")
     p.add_argument("--file", help="local .onnx file (linux)")
     p.add_argument("--json", dest="json_file", help="local .onnx.json file (linux)")
-    p = sub.add_parser("set", help="(windows) alias of use")
-    p.add_argument("voice")
-    sub.add_parser("restore", help="(linux) revert speech-dispatcher to defaults")
-    p = sub.add_parser("test", help="speak a test utterance")
+    sub.add_parser("restore", aliases=["r"], help="(linux) revert speech-dispatcher to defaults")
+    p = sub.add_parser("test", aliases=["say", "t"], help="speak a test utterance")
     p.add_argument("text", nargs="?", default="Hello, your system voice is working.")
-    p = sub.add_parser("config", help="(linux) set a config knob, e.g. config NOISE_W 1.2")
+    p = sub.add_parser("config", aliases=["c"], help="(linux) set a config knob, e.g. c NOISE_W 1.2")
     p.add_argument("key")
     p.add_argument("value")
     p = sub.add_parser("rvc", help="(linux) show optional RVC voice-conversion setup")
     p.add_argument("--pth", help="RVC .pth model to wire up")
 
     args = ap.parse_args(argv)
+    if args.cmd is None:
+        args.cmd = "status"
+    # argparse stores the alias the user typed; normalize to primary name
+    args.cmd = {"s": "status", "v": "voices", "list": "voices",
+                "u": "use", "set": "use", "r": "restore",
+                "say": "test", "t": "test", "c": "config"}.get(args.cmd, args.cmd)
+    if args.cmd == "use" or args.cmd == "set":
+        args.cmd = "use"
 
     if sys.platform.startswith("linux"):
         from . import linux as be
@@ -40,7 +47,7 @@ def main(argv=None):
             from . import voices as cat
             for name, (label, _multi, _path) in cat.VOICES.items():
                 print(f"{name:12} {label}")
-            print("\ncustom: strongspeak use <name> --url https://.../voice.onnx --json-url ...json")
+            print("\ncustom: ssp use <name> --url https://.../voice.onnx --json-url ...json")
         elif args.cmd == "use":
             be.use_voice(args.voice, args.url, args.json_url, args.file, args.json_file)
         elif args.cmd == "restore":
