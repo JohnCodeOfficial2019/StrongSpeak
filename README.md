@@ -17,6 +17,12 @@ Cross-platform CLI to make your desktop speak with a voice you actually like.
 ```bash
 # needs python3.8+
 pipx install .            # or: pip install .  /  python -m strongspeak.cli ...
+
+Or straight from GitHub:
+
+```
+pipx install git+https://github.com/JohnCodeOfficial2019/StrongSpeak.git
+```
 ```
 
 Linux prerequisites: `speech-dispatcher` and `piper`
