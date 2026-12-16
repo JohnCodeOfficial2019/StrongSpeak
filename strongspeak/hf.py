@@ -19,24 +19,32 @@ def _get(url, timeout=20):
 
 
 def search(query="", limit=30):
-    """Search HF for piper-style voice repos. Returns [{id, likes, downloads}]."""
-    q = urllib.parse.quote(query or "piper")
-    if "piper" not in q.lower():
-        q = q + " piper"
-    try:
-        models = _get(f"{API}/models?search={q}&limit={limit * 2}&full=false")
-    except Exception:
-        models = _get(f"{API}/models?search=piper&limit={limit * 2}&full=false")
+    """Search HF for piper-style voice repos. Returns [{id, likes, downloads}].
+
+    Tries the query verbatim first, then query+"piper"; returns [] when
+    neither matches (no silent fallback to a generic popular list).
+    """
+    queries = [query.strip()] if query.strip() else ["piper"]
+    if "piper" not in queries[0].lower():
+        queries.append(queries[0] + " piper")
     out = []
-    for m in models:
-        mid = m.get("id", "")
-        if "/" not in mid:
-            continue
-        out.append({
-            "id": mid,
-            "likes": m.get("likes", 0) or 0,
-            "downloads": m.get("downloads", 0) or 0,
-        })
+    for q in queries:
+        try:
+            models = _get(f"{API}/models?search={urllib.parse.quote(q)}&limit={limit * 2}&full=false")
+        except Exception:
+            models = []
+        out = []
+        for m in models:
+            mid = m.get("id", "")
+            if "/" not in mid:
+                continue
+            out.append({
+                "id": mid,
+                "likes": m.get("likes", 0) or 0,
+                "downloads": m.get("downloads", 0) or 0,
+            })
+        if out:
+            break
     out.sort(key=lambda x: (-(x["likes"] or 0), -(x["downloads"] or 0)))
     return out[:limit]
 

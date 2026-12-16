@@ -1,14 +1,14 @@
-"""Local web UI: `ssp ui`. Serves a single-page app on http://127.0.0.1:<port>.
+"""Local web UI: `ssp ui`. Serves a single-page app on http://127.0.0.1:<port>
+(or 0.0.0.0 with --lan for sandboxed browsers like snap Firefox).
 
 Features: built-in catalog, HuggingFace voice search, in-browser preview
 (synthesizes a sample with local piper, nothing installed), one-click install,
-prosody knobs, test-through-system-speech, restore. Linux-first; on Windows
+prosody sliders, test-through-system-speech, restore. Linux-first; on Windows
 the UI lists OneCore/SAPI5 voices and sets the default.
 """
 import json
 import os
 import shutil
-import socketserver
 import subprocess
 import sys
 import tempfile
@@ -36,9 +36,7 @@ def _piper_bin():
 
 
 class Handler(BaseHTTPRequestHandler):
-    quiet = True
-
-    def log_message(self, *a):  # silence
+    def log_message(self, *a):
         pass
 
     # ---------------------------------------------------------- helpers
@@ -80,8 +78,7 @@ class Handler(BaseHTTPRequestHandler):
             elif u.path == "/api/search":
                 self._send(200, hf.search(q.get("q", [""])[0]))
             elif u.path == "/api/repo":
-                repo = q.get("repo", [""])[0]
-                self._send(200, hf.voices_in_repo(repo))
+                self._send(200, hf.voices_in_repo(q.get("repo", [""])[0]))
             else:
                 self._send(404, {"error": "not found"})
         except Exception as e:  # keep server alive, report to UI
@@ -95,13 +92,18 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/install":
                 self._send(200, self._install(b, be))
             elif u.path == "/api/preview":
-                wav = self._preview(b)
-                self._send(200, wav, "audio/wav")
+                self._send(200, self._preview(b), "audio/wav")
             elif u.path == "/api/say":
-                rc = be.test_speak(b.get("text") or SAMPLE) if hasattr(be, "test_speak") else -1
+                text = b.get("text") or SAMPLE
+                if hasattr(be, "test_speak"):
+                    rc = be.test_speak(text)
+                else:
+                    be.speak_default(text)
+                    rc = 0
                 self._send(200, {"rc": rc})
             elif u.path == "/api/config":
-                be.install_assets(); be.set_config_key(b["key"], str(b["value"]))
+                be.install_assets()
+                be.set_config_key(b["key"], str(b["value"]))
                 self._send(200, {"ok": True})
             elif u.path == "/api/win/set":
                 be.set_default(b["name"], speak=False)
@@ -124,6 +126,13 @@ class Handler(BaseHTTPRequestHandler):
         be = self._be()
         if sys.platform.startswith("linux"):
             st["status"] = {k: str(v) for k, v in be.status().items()}
+            try:
+                cfg = be.strongspeak_cfg()
+                st["config"] = dict(
+                    ln.split("=", 1) for ln in cfg.read_text().splitlines()
+                    if "=" in ln) if cfg.exists() else {}
+            except Exception:
+                st["config"] = {}
         else:
             st["win_voices"] = be.list_voices()
             st["win_default"] = str(be.current_default())
@@ -160,12 +169,11 @@ class Handler(BaseHTTPRequestHandler):
         if not pb:
             raise SystemExit("piper binary not found - install: pipx install piper-tts")
         from . import linux as be
-        from .voices import VOICES, onnx_url, json_url
+        from .voices import onnx_url, json_url
         cache = be.data_dir() / "cache"
         cache.mkdir(parents=True, exist_ok=True)
         if b.get("kind") == "catalog":
-            name = b["name"]
-            murl, jurl = onnx_url(name), json_url(name)
+            murl, jurl = onnx_url(b["name"]), json_url(b["name"])
         elif b.get("kind") == "hf":
             pair = (hf.pair_for(b["repo"], b["path"]) if b.get("path")
                     else hf.resolve(b["repo"]))
@@ -181,7 +189,9 @@ class Handler(BaseHTTPRequestHandler):
         if not onnx.exists():
             for url, dest in ((murl, onnx), (jurl, cache / (onnx.name + ".json"))):
                 tmp = tempfile.NamedTemporaryFile(dir=cache, delete=False)
-                with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "strongspeak"}), timeout=300) as r, open(tmp.name, "wb") as f:
+                with urllib.request.urlopen(
+                        urllib.request.Request(url, headers={"User-Agent": "strongspeak"}),
+                        timeout=300) as r, open(tmp.name, "wb") as f:
                     shutil.copyfileobj(r, f)
                 os.replace(tmp.name, dest)
         with tempfile.TemporaryDirectory() as td:
@@ -226,91 +236,225 @@ def serve(port=PORT, open_browser=True, lan=False):
         pass
 
 
-PAGE = """<!doctype html><html><head><meta charset="utf-8">
-<title>StrongSpeak</title><style>
-:root{--bg:#111318;--card:#1a1e26;--tx:#e6e9ef;--dim:#8b93a3;--acc:#5b9dff;--ok:#3ecf8e}
-*{box-sizing:border-box}body{margin:0;font:14px/1.5 system-ui;background:var(--bg);color:var(--tx)}
-header{display:flex;gap:16px;align-items:center;padding:16px 22px;background:var(--card);position:sticky;top:0;z-index:2}
-h1{font-size:17px;margin:0}#cur{color:var(--dim);font-size:13px;margin-left:auto;text-align:right}
-main{max-width:880px;margin:22px auto;padding:0 16px}
-.tabs{display:flex;gap:8px;margin-bottom:14px}.tabs button{background:var(--card);border:1px solid #2a3040;color:var(--tx);padding:7px 14px;border-radius:8px;cursor:pointer}.tabs button.on{border-color:var(--acc);color:var(--acc)}
-.row{display:flex;gap:10px;align-items:center;background:var(--card);border:1px solid #232a38;border-radius:10px;padding:10px 14px;margin:8px 0}
-.row .grow{flex:1;min-width:0}.n{font-weight:600}.l{color:var(--dim);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-button.mini{background:#232a38;color:var(--tx);border:1px solid #2f3850;border-radius:7px;padding:5px 11px;cursor:pointer}button.mini:hover{border-color:var(--acc)}
-button.pri{background:var(--acc);color:#0b1020;border:0;font-weight:600}
-input[type=text],input[type=search]{width:100%;padding:10px 13px;border-radius:9px;border:1px solid #2a3040;background:var(--card);color:var(--tx);font-size:14px}
-#log{color:var(--dim);font-size:12.5px;min-height:18px;margin:8px 0}#log.err{color:#ff7b7b}
-.knobs{display:flex;flex-wrap:wrap;gap:8px}.k{background:var(--card);border:1px solid #232a38;border-radius:9px;padding:8px 10px}.k label{display:block;color:var(--dim);font-size:11px}.k input{width:74px;background:#0e1117;border:1px solid #2a3040;color:var(--tx);border-radius:6px;padding:4px}
-audio{height:28px;width:200px}
+PAGE = r"""<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StrongSpeak — voice studio</title><style>
+:root{--bg:#0b0d12;--card:#151923;--card2:#1b2030;--line:#232a3b;
+--tx:#eef1f8;--dim:#a9b2c4;--acc:#7c6cff;--acc2:#4ecdc4;--warn:#ffb454;--bad:#ff6b81;
+--grad:linear-gradient(135deg,#7c6cff,#4ecdc4)}
+*{box-sizing:border-box}button{font-family:inherit}
+input{font-family:inherit}
+body{margin:0;font:14.5px/1.55 'Segoe UI',system-ui,sans-serif;color:var(--tx);min-height:100vh;
+background:radial-gradient(1200px 500px at 80% -10%,rgba(124,108,255,.14),transparent),
+radial-gradient(900px 400px at -10% 0%,rgba(78,205,196,.10),transparent),var(--bg)}
+header{display:flex;gap:14px;align-items:center;padding:16px 26px;position:sticky;top:0;z-index:5;
+background:rgba(11,13,18,.82);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.logo{width:38px;height:38px;border-radius:12px;background:var(--grad);display:grid;place-items:center;
+font-size:19px;box-shadow:0 4px 18px rgba(124,108,255,.45)}
+h1{font-size:17px;margin:0;letter-spacing:.3px}
+h1 small{display:block;color:var(--dim);font-size:11.5px;font-weight:400;margin-top:-3px}
+#cur{margin-left:auto;text-align:right;font-size:12.5px;color:var(--dim)}
+#cur b{color:var(--tx)}
+main{max-width:980px;margin:26px auto 80px;padding:0 18px}
+.tabs{display:flex;gap:6px;margin-bottom:18px;background:var(--card);border:1px solid var(--line);
+padding:5px;border-radius:14px;width:max-content;max-width:100%;overflow:auto}
+.tabs button{background:transparent;border:0;color:var(--dim);padding:8px 18px;border-radius:10px;
+cursor:pointer;font-size:13.5px;font-weight:600;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;line-height:1}
+.tabs button.on{background:var(--card2);color:var(--tx);box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.search{position:relative;margin-bottom:12px}
+.search input{width:100%;padding:13px 16px 13px 44px;border-radius:14px;border:1px solid var(--line);
+background:var(--card);color:var(--tx);font-size:15px;outline:none;transition:border .15s}
+.search input:focus{border-color:var(--acc)}
+.search input::placeholder{color:#7e8798}
+.search svg{position:absolute;left:14px;top:13px;opacity:.5}
+.head-l{color:var(--dim);font-size:13px;margin:4px 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;
+display:flex;flex-direction:column;gap:10px;transition:transform .12s,border .15s;position:relative}
+.card:hover{transform:translateY(-2px);border-color:#37415c}
+.card .nm{font-weight:700;font-size:15px;word-break:break-word}
+.card .lb{color:var(--dim);font-size:12.5px;min-height:18px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{font-size:10.5px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;padding:3px 9px;
+border-radius:99px;background:var(--card2);color:var(--dim);border:1px solid var(--line)}
+.chip.q{color:#4ecdc4;border-color:#1f4d49}
+.chip.sz{color:#b39cff;border-color:#3a3166}
+.acts{display:flex;gap:8px;margin-top:2px}
+.btn{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;padding:9px 12px;
+border-radius:11px;border:1px solid var(--line);background:var(--card2);color:var(--tx);
+cursor:pointer;font-weight:600;font-size:13px;transition:.15s}
+.btn:hover{border-color:var(--acc)}
+.btn.pri{background:var(--grad);color:#0b1020;border:0}
+.btn.pri:hover{filter:brightness(1.12)}
+.btn:disabled{opacity:.55;cursor:wait}
+.spin{width:13px;height:13px;border:2px solid rgba(11,16,32,.3);border-top-color:#0b1020;
+border-radius:50%;animation:sp .7s linear infinite;display:none}
+.btn.busy .spin{display:inline-block}
+@keyframes sp{to{transform:rotate(360deg)}}
+.card.playing{border-color:var(--acc2)}
+.badge-cur{position:absolute;top:12px;right:12px;font-size:10px;font-weight:800;color:#0b1020;
+background:var(--grad);padding:3px 8px;border-radius:99px;letter-spacing:.5px}
+#toasts{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);display:flex;
+flex-direction:column;gap:8px;z-index:20;width:min(480px,92vw)}
+.toast{background:var(--card2);border:1px solid var(--line);border-left:4px solid var(--acc2);
+padding:11px 15px;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.5);font-size:13.5px;
+animation:pop .18s ease}
+.toast.err{border-left-color:var(--bad)}
+.toast.wait{border-left-color:var(--warn)}
+@keyframes pop{from{transform:translateY(8px);opacity:0}}
+.knobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.knob{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.knob label{display:flex;justify-content:space-between;font-size:12px;color:var(--dim);font-weight:700}
+.knob output{color:var(--acc2);font-weight:800}
+.knob input[type=range]{width:100%;accent-color:var(--acc);margin-top:6px}
+.knob .hint{font-size:11px;color:#6b7488;margin-top:2px}
+.empty{text-align:center;color:var(--dim);padding:50px 0;font-size:14px}
+.empty .big{font-size:36px;margin-bottom:8px}
+.footbar{display:flex;gap:10px;margin-top:22px;flex-wrap:wrap}
 </style></head><body>
-<header><h1>🗣 StrongSpeak</h1><span id="cur"></span>
-<button class="mini" onclick="sayTest()">🔊 Test system voice</button>
-<button class="mini" onclick="doRestore()">Undo all</button></header>
+<header><div class=logo>🗣</div><h1>StrongSpeak<small>system voice studio</small></h1>
+<span id=cur></span></header>
 <main>
-<div class="tabs"><button id=t-cat class=on onclick="tab('cat')">Built-in voices</button>
-<button id=t-srch onclick="tab('srch')">Find community voices</button>
-<button id=t-knb onclick="tab('knb')">Tuning</button></div>
-<div id=log></div>
-<div id=p-cat><input type=search id=cq placeholder="Filter 30+ built-in Piper voices…" oninput="catList()">
-<div id=cat></div></div>
+<div class=tabs>
+<button id=t-cat class=on onclick="tab('cat')">✨ Built-in voices</button>
+<button id=t-srch onclick="tab('srch')">🔎 Community voices</button>
+<button id=t-knb onclick="tab('knb')">🎚️ Tuning</button></div>
+<div id=p-cat>
+<div class=search>
+<svg width=16 height=16 viewBox="0 0 24 24" fill=none stroke=#98a1b3 stroke-width=2><circle cx="11" cy="11" r="7"/><<path d="m21 21 -4.3 -4.3"/></svg>
+<input id=cq placeholder="Filter the built-in Piper catalog…" oninput=catList()></div>
+<div class=head-l id=catCount></div>
+<div class=grid id=cat></div>
+<div class=empty id=catEmpty style=display:none><div class=big>🎙</div>nothing matches that filter</div></div>
 <div id=p-srch style=display:none>
-<input type=search id=sq placeholder="Search HuggingFace… e.g. 'japanese', 'jokokeks', 'german male'" onkeydown="if(event.key==='Enter')doSearch()">
+<div class=search>
+<svg width=16 height=16 viewBox="0 0 24 24" fill=none stroke=#98a1b3 stroke-width=2><circle cx="11" cy="11" r="7"/><<path d="m21 21 -4.3 -4.3"/></svg>
+<input id=sq placeholder="Search HuggingFace… try: japanese, german male, robot, anime…"
+ onkeydown="if(event.key==='Enter')doSearch()"></div>
+<div class=head-l>Community Piper voices hosted on huggingface.co — preview before you install. Press Enter to search.</div>
 <div id=hits></div></div>
 <div id=p-knb style=display:none>
 <div class=knobs id=knobs></div>
-<p style=color:var(--dim)>Knobs apply immediately (hot-reloaded): NOISE_W 0.6–1.5 = expressiveness,
-LENGTH_SCALE &lt;1 = faster, PITCH (with RVC) = semitones up/down, BEST_TAKES 1–3 = pick liveliest take.</p></div>
-<audio id=ap onended="busy(false)"></audio>
+<div class=footbar>
+<button class="btn pri" style=max-width:300px onclick="sayTest()">🔊 Test through my system voice</button>
+<button class=btn style=max-width:170px onclick="doRestore()">↩ Undo all</button></div>
+<p class=head-l>Changes apply instantly (hot-reloaded) — pick a voice anywhere, then test it right here.</p></div>
 </main>
+<div id=toasts></div>
 <script>
-let S=null,audio=new Audio();
-function log(m,e){const l=document.getElementById('log');l.textContent=m;l.className=e?'err':''}
-function busy(b,what){log(b?('⏳ '+what+' — first download can take a minute…'):'')}
+let S=null,playing=null;const audio=new Audio();
+audio.onplay=()=>{if(playing)playing.classList.add('playing')};
+audio.onpause=audio.onended=()=>{if(playing)playing.classList.remove('playing')};
+function toast(m,cls,ms=3500){const t=document.createElement('div');t.className='toast '+(cls||'');
+ t.textContent=m;document.getElementById('toasts').appendChild(t);
+ if(ms)setTimeout(()=>t.remove(),ms);return t}
 async function j(u,o){const r=await fetch(u,o);const c=r.headers.get('content-type')||'';
- if(!r.ok)throw new Error(c.includes('json')?(await r.json()).error:r.status);return c.includes('json')?r.json():r;}
-async function refresh(){S=await j('/api/state');
- document.getElementById('cur').innerHTML=S.platform==='win32'
- ?('default: <b>'+(S.win_default||'').split('_').slice(-1)[0]+'</b>')
- :('current voice: <b>'+(S.status.strongspeak_voice||'none — pick one!')+'</b>');
- catList();if(S.platform==='win32')winRows()}
-function tab(t){for(const p of['cat','srch','knb']){document.getElementById('p-'+p).style.display=p===t?'block':'none';document.getElementById('t-'+p).className=p===t?'on':''}
+ if(!r.ok)throw new Error(c.includes('json')?(await r.json()).error:'HTTP '+r.status);
+ return c.includes('json')?r.json():r.blob()}
+async function refresh(){S=await j('/api/state');const cur=document.getElementById('cur');
+ if(S.platform==='win32'){cur.innerHTML='default: <b>'+((S.win_default||'').split('_').slice(-1)[0]||'?')+'</b>'}
+ else{const v=S.status.strongspeak_voice;cur.innerHTML=(v&&v!=='None')
+ ?'current voice<br><b>'+(v.split('/').pop().replace('.onnx',''))+'</b>':'no voice set yet'}
+ catList();if(S.platform==='win32')winCards()}
+function tab(t){for(const p of['cat','srch','knb']){
+ document.getElementById('p-'+p).style.display=p===t?'block':'none';
+ document.getElementById('t-'+p).className=p===t?'on':''}
  if(t==='knb')knobForm()}
-function row(name,label,btns){const d=document.createElement('div');d.className='row';
- d.innerHTML=`<div class=grow><div class=n></div><div class=l>${label||''}</div></div>`;
- d.querySelector('.n').textContent=name;
- for(const[b,cls,fn]of btns){const x=document.createElement('button');x.className='mini '+cls;x.textContent=b;x.onclick=fn;d.appendChild(x)}return d}
-function catList(){const f=(document.getElementById('cq').value||'').toLowerCase();
- const c=document.getElementById('cat');c.innerHTML='';
- for(const v of S.catalog.filter(v=>(v.name+v.label).toLowerCase().includes(f)))
-  c.appendChild(row(v.name,v.label,[['▶',null,()=>preview({kind:'catalog',name:v.name},v.name)],['Install','pri',()=>install({kind:'catalog',name:v.name},v.name)]]))}
-function winRows(){const c=document.getElementById('cat');c.innerHTML='';
- for(const v of S.win_voices)c.appendChild(row(v.name,`${v.api} [${v.lang}]`,[['Set default','pri',()=>j('/api/win/set',{method:'POST',body:JSON.stringify({name:v.name})}).then(refresh).then(()=>log('✅ default set'))])));
- document.getElementById('p-cat').querySelector('input').style.display='none'}
-async function doSearch(){busy(1,'searching');const q=document.getElementById('sq').value;
- const h=await j('/api/search?q='+encodeURIComponent(q));busy(0);
- const e=document.getElementById('hits');e.innerHTML=`<p style=color:var(--dim)>${h.length} repos</p>`;
- for(const r of h)e.appendChild(row(r.id,`♥${r.likes} · ${r.downloads} dl`,
-  [['browse',null,()=>browse(r.id)]]))}
-async function browse(id){busy(1,'listing repo files');const v=await j('/api/repo?repo='+encodeURIComponent(id));busy(0);
- const e=document.getElementById('hits');
- if(!v.length){log('No Piper (.onnx+.json) voices in '+id,true);return}
- const box=document.createElement('div');box.innerHTML=`<p style=color:var(--dim)>${id}:</p>`;
- for(const x of v)box.appendChild(row(x.name,(x.size/1e6).toFixed(0)+' MB',
-  [['▶',null,()=>preview({kind:'hf',repo:id,path:x.path,name:x.name},x.name)],['Install','pri',()=>install({kind:'hf',repo:id,path:x.path,name:x.name},x.name)]]));
- e.prepend(box)}
-async function preview(b,label){if(S.platform!=='linux'){log('preview needs linux piper',1);return}
- busy(1,'previewing '+label);try{const blob=await j('/api/preview',{method:'POST',body:JSON.stringify(b)});
- busy(0);audio.src=URL.createObjectURL(blob);audio.play()}catch(e){busy(0);log('preview failed: '+e.message,true)}}
-async function install(b,label){busy(1,'installing '+label);try{const st=await j('/api/install',{method:'POST',body:JSON.stringify(b)});
- busy(0);S=st;log('✅ '+label+' is now your system voice. Say something in Discord!');refresh()}catch(e){busy(0);log('install failed: '+e.message,true)}}
+function card(name,label,chips,actions){const d=document.createElement('div');d.className='card';
+ d.innerHTML='<div class=nm></div><div class=lb></div><div class=chips></div><div class=acts></div>';
+ d.querySelector('.nm').textContent=name;d.querySelector('.lb').textContent=label||'';
+ const ch=d.querySelector('.chips');for(const[c,cls]of(chips||[])){const x=document.createElement('span');
+  x.className='chip '+(cls||'');x.textContent=c;ch.appendChild(x)}
+ const a=d.querySelector('.acts');for(const[icon,txt,cls,fn]of actions){const b=document.createElement('button');
+  b.className='btn '+(cls||'');b.innerHTML='<span class=spin></span><span>'+icon+' '+txt+'</span>';
+  b.onclick=()=>fn(b,d);a.appendChild(b)}return d}
+function chipsFor(label){const c=[];const l=(label||'').toLowerCase();
+ if(l.includes('high'))c.push(['high quality','q']);
+ const w=l.split(' ')[0];if(w)c.push([w,'']);return c}
+function curVoice(){return S.platform==='win32'
+ ?((S.win_default||'').split('_').slice(-1)[0]||'').toLowerCase()
+ :(S.status.strongspeak_voice||'').split('/').pop().replace('.onnx','').toLowerCase()}
+function catList(){if(!S)return;const f=(document.getElementById('cq').value||'').toLowerCase();
+ const cur=curVoice();const c=document.getElementById('cat');c.innerHTML='';
+ const hit=S.catalog.filter(v=>(v.name+' '+v.label).toLowerCase().includes(f));
+ document.getElementById('catCount').textContent=hit.length+' voices';
+ document.getElementById('catEmpty').style.display=hit.length?'none':'block';
+ for(const v of hit){const d=card(v.name,v.label,chipsFor(v.label),
+  [['▶','Listen','',()=>preview({kind:'catalog',name:v.name},v.name)],
+   ['⬇','Set as voice','pri',()=>install({kind:'catalog',name:v.name},v.name)]]);
+  if(cur&&(v.name.toLowerCase()===cur||cur.includes(v.name.toLowerCase()))){
+   const b=document.createElement('span');b.className='badge-cur';b.textContent='ACTIVE';d.appendChild(b)}
+  c.appendChild(d)}}
+function winCards(){const c=document.getElementById('cat');c.innerHTML='';
+ document.getElementById('catCount').textContent=S.win_voices.length+' installed voices';
+ const cur=curVoice();
+ for(const v of S.win_voices){const d=card(v.name,'',[[String(v.api||'').toUpperCase(),''],[(v.lang||''),'']],
+  [['✓','Set as default','pri',async(b)=>{b.classList.add('busy');try{
+    await j('/api/win/set',{method:'POST',body:JSON.stringify({name:v.name})});
+    toast('✅ '+v.name+' is your system voice');refresh()}
+   catch(e){toast(e.message,'err')}finally{b.classList.remove('busy')}}]]);
+  if(cur&&v.name.toLowerCase().includes(cur)){const bb=document.createElement('span');
+   bb.className='badge-cur';bb.textContent='ACTIVE';d.appendChild(bb)}
+  c.appendChild(d)}}
+async function doSearch(){const q=document.getElementById('sq').value.trim();if(!q)return;
+ const t=toast('🔎 searching huggingface.co…','wait',0);
+ try{const h=await j('/api/search?q='+encodeURIComponent(q));
+  const e=document.getElementById('hits');
+  if(!h.length){e.innerHTML='<div class=empty><div class=big>🤷</div>no repos matched — try one keyword</div>';t.remove();return}
+  e.innerHTML='<div class=head-l>'+h.length+' voice repos found</div>';
+  const g=document.createElement('div');g.className='grid';e.appendChild(g);
+  for(const r of h)g.appendChild(card(r.id.split('/').slice(-1)[0],r.id,
+   [['♥ '+r.likes,''],['⬇ '+r.downloads,'']],
+   [['📂','Browse voices','',()=>browse(r.id)]]));
+ }catch(err){toast('search failed: '+err.message,'err')}finally{t.remove()}}
+async function browse(id){const t=toast('📂 listing '+id,'wait',0);
+ try{const v=await j('/api/repo?repo='+encodeURIComponent(id));
+  const key='box-'+id.replace(/\W/g,'_');let box=document.getElementById(key);
+  if(!box){box=document.createElement('div');box.id=key;
+   box.innerHTML='<div class=head-l>'+id+'</div>';
+   const g=document.createElement('div');g.className='grid';box.appendChild(g);
+   document.getElementById('hits').appendChild(box);box.scrollIntoView({behavior:'smooth'})}
+  const g=box.querySelector('.grid');g.innerHTML='';
+  if(!v.length){t.remove();toast('no .onnx piper voices in '+id,'err');return}
+  for(const x of v)g.appendChild(card(x.name,id,[[(x.size/1e6).toFixed(0)+' MB','sz']],
+   [['▶','Listen','',()=>preview({kind:'hf',repo:id,path:x.path},x.name)],
+    ['⬇','Set as voice','pri',()=>install({kind:'hf',repo:id,path:x.path,name:x.name},x.name)]]));
+  t.remove()}catch(err){t.remove();toast(err.message,'err')}}
+async function preview(b,label){if(S.platform!=='linux'){toast('preview uses local piper (linux only)','err');return}
+ const t=toast('🎧 synthesizing "'+label+'"… first download can take a moment','wait',0);
+ try{const blob=await j('/api/preview',{method:'POST',body:JSON.stringify(b)});t.remove();
+  if(playing)playing.classList.remove('playing');
+  playing=[...document.querySelectorAll('.card')].find(c=>c.querySelector('.nm').textContent===label)||null;
+  audio.src=URL.createObjectURL(blob);
+  await audio.play().catch(()=>toast('press ▶ once more to play (browser autoplay block)','wait'))
+ }catch(err){t.remove();toast('preview failed: '+err.message,'err',6000)}}
+async function install(b,label){const t=toast('⬇ installing '+label+' — downloading model…','wait',0);
+ try{S=await j('/api/install',{method:'POST',body:JSON.stringify(b)});t.remove();
+  toast('✅ '+label+' is now your system voice — try it in Discord!');refresh()}
+ catch(err){t.remove();toast('install failed: '+err.message,'err',8000)}}
+const KNOBS=[['NOISE_W',0.4,1.5,0.05,'intonation variety — higher = more expressive'],
+ ['NOISE_SCALE',0.3,1.5,0.05,'variation amount'],
+ ['LENGTH_SCALE',0.7,1.3,0.01,'speed — lower is faster'],
+ ['PITCH',-12,12,1,'semitones (needs RVC)'],
+ ['BEST_TAKES',1,3,1,'synthesize N takes, keep most energetic'],
+ ['COMP_RATIO',1,12,1,'compressor punch'],
+ ['LUFS',-24,-6,1,'output loudness']];
 function knobForm(){const k=document.getElementById('knobs');k.innerHTML='';
- for(const[key,ph]of[['NOISE_W','1.2'],['NOISE_SCALE','1.1'],['LENGTH_SCALE','0.88'],['BEST_TAKES','3'],['COMP','on'],['PITCH','4'],['COMP_RATIO','4'],['LUFS','-15']]){
-  const d=document.createElement('div');d.className='k';d.innerHTML=`<label>${key}</label><input placeholder=${ph}>`;
-  const i=d.querySelector('input');i.onchange=()=>j('/api/config',{method:'POST',body:JSON.stringify({key,value:i.value})}).then(()=>log('✅ '+key+' set'));k.appendChild(d)}
- const s=document.createElement('div');s.className='k';s.innerHTML='<label>TEST TEXT</label><input id=kt size=14>';k.appendChild(s)}
-async function sayTest(){const t=(document.getElementById('kt')||{}).value||'HEY IT\\'S ME, STRONGSPEAK!';
- log('🔊 speaking: '+t);try{const r=await j('/api/say',{method:'POST',body:JSON.stringify({text:t})});log(r.rc==0?'✅ spoken via system voice':'system said rc='+r.rc,r.rc!=0)}catch(e){log(e.message,1)}}
-async function doRestore(){if(!confirm('Undo everything StrongSpeak changed? System TTS returns to stock.'))return;
- try{await j('/api/restore',{method:'POST'});log('✅ restored to system defaults');refresh()}catch(e){log(e.message,1)}}
-refresh();
+ for(const[key,lo,hi,st,hint]of KNOBS){const now=(S.config||{})[key];
+  const d=document.createElement('div');d.className='knob';
+  d.innerHTML='<label>'+key+'<output></output></label><input type=range><div class=hint>'+hint+'</div>';
+  const inp=d.querySelector('input');inp.min=lo;inp.max=hi;inp.step=st;
+  inp.value=(now!==undefined&&!isNaN(+now))?now:(+lo+ +hi)/2;
+  const out=d.querySelector('output');out.textContent=inp.value;
+  let tmr;inp.oninput=()=>{out.textContent=inp.value;clearTimeout(tmr);
+   tmr=setTimeout(()=>j('/api/config',{method:'POST',body:JSON.stringify({key,value:inp.value})})
+    .then(()=>toast(key+' = '+inp.value,'',1400)).catch(e=>toast(e.message,'err')),600)};
+  k.appendChild(d)}}
+async function sayTest(){toast('🔊 speaking through your system voice…','wait',2000);
+ try{const r=await j('/api/say',{method:'POST',body:JSON.stringify({text:'HEY! THIS IS MY NEW VOICE!'})});
+  if(r.rc!==0)toast('system speech exited with '+r.rc,'err')}catch(e){toast(e.message,'err')}}
+async function doRestore(){if(!confirm('Undo everything StrongSpeak changed? Your system TTS returns to stock.'))return;
+ try{await j('/api/restore',{method:'POST'});toast('↩ restored to system defaults');refresh()}
+ catch(e){toast(e.message,'err')}}
+refresh().catch(e=>toast('server unreachable: '+e.message,'err',9000));
 </script></body></html>"""
