@@ -11,7 +11,7 @@ Verified against a real Windows 11 VM (2026-12):
   no per-user default key for SAPI5 on a clean system; the SAPI5 voice names
   mirror the OneCore ones with a " Desktop" suffix (David/Zira).
 
-So `ttsctl use <voice>` sets DefaultTokenId and verifies by reading it back.
+So `strongspeak use <voice>` sets DefaultTokenId and verifies by reading it back.
 Apps that keep their own in-app voice choice (e.g. Discord's TTS voice
 dropdown) still need that pick changed once; the system default they fall
 back to is now ours.

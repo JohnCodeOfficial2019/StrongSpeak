@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sd_piper — speech-dispatcher module shim for sd_generic (ttsctl asset).
+"""sd_piper — speech-dispatcher module shim for sd_generic (strongspeak asset).
 
 speechd >= 0.12 always instructs modules to use "server" audio and ignores a
 module's refusal (output_send_audio_settings uses SEND_CMD_N, unchecked).

@@ -39,12 +39,12 @@ def state_dir() -> Path:
     return Path(os.environ.get("XDG_STATE_HOME", home() / ".local/state"))
 
 
-def ttsctl_cfg() -> Path:
-    return cfg_dir() / "ttsctl" / "config"
+def strongspeak_cfg() -> Path:
+    return cfg_dir() / "strongspeak" / "config"
 
 
 def voice_dir() -> Path:
-    return data_dir() / "ttsctl" / "voices"
+    return data_dir() / "strongspeak" / "voices"
 
 
 def sd_user_dir() -> Path:
@@ -52,10 +52,10 @@ def sd_user_dir() -> Path:
 
 
 def farm_dir() -> Path:
-    return data_dir() / "ttsctl" / "sd-modules"
+    return data_dir() / "strongspeak" / "sd-modules"
 
 
-MARK = "### managed by ttsctl ###"
+MARK = "### managed by strongspeak ###"
 
 
 # ----------------------------------------------------------------- util
@@ -93,18 +93,18 @@ def status() -> dict:
         m = re.search(r'^\s*DefaultModule\s+(\S+)', conf.read_text(), re.M)
         default_mod = m.group(1) if m else None
     cur_voice = None
-    if ttsctl_cfg().exists():
-        m = re.search(r'VOICE_FILE=(\S+)', ttsctl_cfg().read_text())
+    if strongspeak_cfg().exists():
+        m = re.search(r'VOICE_FILE=(\S+)', strongspeak_cfg().read_text())
         cur_voice = m.group(1) if m else None
     return {
         "speechd_installed": shutil.which("speech-dispatcher") is not None,
         "speechd_running": speechd_running(),
         "default_module(user-conf)": default_mod,
-        "ttsctl_voice": cur_voice,
+        "strongspeak_voice": cur_voice,
         "piper_module_installed": (sd_user_dir() / "modules" / "piper.conf").exists(),
         "espeak_shadow_installed": (sd_user_dir() / "modules" / "espeak-ng.conf").exists(),
         "systemd_dropin": (cfg_dir() / "systemd" / "user" / "speech-dispatcher.service.d"
-                           / "ttsctl.conf").exists(),
+                           / "strongspeak.conf").exists(),
     }
 
 
@@ -154,33 +154,33 @@ def install_assets() -> None:
     # 3. playback wrapper
     bin_dir = home() / ".local" / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
-    wrapper = bin_dir / "ttsctl-play"
-    shutil.copy(ASSETS / "ttsctl-play", wrapper)
+    wrapper = bin_dir / "strongspeak-play"
+    shutil.copy(ASSETS / "strongspeak-play", wrapper)
     _chmod_x(wrapper)
 
     # 4. module configs (both the default-module path AND the espeak-ng shadow)
     add_voices = "\n".join([
-        'AddVoice        "EN"    "NONE"          "ttsctl-voice"',
-        'AddVoice        "EN-US" "NONE"          "ttsctl-voice"',
-        'AddVoice        "EN-GB" "NONE"          "ttsctl-voice"',
+        'AddVoice        "EN"    "NONE"          "strongspeak-voice"',
+        'AddVoice        "EN-US" "NONE"          "strongspeak-voice"',
+        'AddVoice        "EN-GB" "NONE"          "strongspeak-voice"',
         'AddVoice        "EN-US" "NONE"          "English (America)"',
-        'AddVoice        "EN-US" "MALE1"         "ttsctl-voice"',
-        'AddVoice        "EN-US" "FEMALE1"       "ttsctl-voice"',
-        'AddVoice        "EN"    "MALE1"         "ttsctl-voice"',
-        'AddVoice        "EN"    "FEMALE1"       "ttsctl-voice"',
+        'AddVoice        "EN-US" "MALE1"         "strongspeak-voice"',
+        'AddVoice        "EN-US" "FEMALE1"       "strongspeak-voice"',
+        'AddVoice        "EN"    "MALE1"         "strongspeak-voice"',
+        'AddVoice        "EN"    "FEMALE1"       "strongspeak-voice"',
     ])
     mod = f"""{MARK}
 GenericExecuteSynth "{wrapper} '$DATA'"
 GenericDefaultCharset "UTF-8"
 {add_voices}
-DefaultVoice    "ttsctl-voice"
+DefaultVoice    "strongspeak-voice"
 """
     (sd_user_dir() / "modules" / "piper.conf").write_text(mod)
     (sd_user_dir() / "modules" / "espeak-ng.conf").write_text(mod)
 
     # 5. DefaultModule piper (back up original first)
     text = conf.read_text()
-    bak = conf.with_suffix(".conf.ttsctl.bak")
+    bak = conf.with_suffix(".conf.strongspeak.bak")
     if not bak.exists():
         shutil.copy(conf, bak)
     text = re.sub(r'^\s*DefaultModule\s+.*$', '', text, flags=re.M)
@@ -191,7 +191,7 @@ DefaultVoice    "ttsctl-voice"
     if _systemd_user_unit_exists("speech-dispatcher.service"):
         dropin_dir = cfg_dir() / "systemd" / "user" / "speech-dispatcher.service.d"
         dropin_dir.mkdir(parents=True, exist_ok=True)
-        (dropin_dir / "ttsctl.conf").write_text(
+        (dropin_dir / "strongspeak.conf").write_text(
             f"{MARK}\n[Service]\nExecStart=\n"
             f"ExecStart=/usr/bin/speech-dispatcher -s -t 0 -m {farm_dir()}\n")
         _run(["systemctl", "--user", "daemon-reload"])
@@ -202,14 +202,14 @@ DefaultVoice    "ttsctl-voice"
                 "apply to Chromium clients; see README 'No systemd'.")
         print(note)
 
-    # 7. ttsctl config file
-    ttsctl_cfg().parent.mkdir(parents=True, exist_ok=True)
-    if not ttsctl_cfg().exists():
-        ttsctl_cfg().write_text(f"{MARK}\n# VOICE_FILE is set by `ttsctl use`\n")
+    # 7. strongspeak config file
+    strongspeak_cfg().parent.mkdir(parents=True, exist_ok=True)
+    if not strongspeak_cfg().exists():
+        strongspeak_cfg().write_text(f"{MARK}\n# VOICE_FILE is set by `strongspeak use`\n")
 
 
 def set_config_key(key: str, value: str) -> None:
-    p = ttsctl_cfg()
+    p = strongspeak_cfg()
     lines = p.read_text().splitlines() if p.exists() else [MARK]
     out, found = [], False
     for ln in lines:
@@ -258,12 +258,12 @@ def use_voice(name: str, url=None, json_url=None, file=None, json_file=None) -> 
     if name in [k for k, v in catalog.VOICES.items() if v[1]]:
         print(catalog.MULTI_NOTE)
     restart_speechd()
-    print(f"done. Test:  ttsctl test  (or: spd-say 'Hello, I am {name} now')")
+    print(f"done. Test:  strongspeak test  (or: spd-say 'Hello, I am {name} now')")
 
 
 def restore() -> None:
     conf = sd_user_dir() / "speechd.conf"
-    bak = conf.with_suffix(".conf.ttsctl.bak")
+    bak = conf.with_suffix(".conf.strongspeak.bak")
     if bak.exists():
         shutil.copy(bak, conf)
         print("restored speechd.conf")
@@ -271,7 +271,7 @@ def restore() -> None:
         f = sd_user_dir() / "modules" / m
         if f.exists():
             f.unlink()
-    d = cfg_dir() / "systemd" / "user" / "speech-dispatcher.service.d" / "ttsctl.conf"
+    d = cfg_dir() / "systemd" / "user" / "speech-dispatcher.service.d" / "strongspeak.conf"
     if d.exists():
         d.unlink()
         _run(["systemctl", "--user", "daemon-reload"])
@@ -292,7 +292,7 @@ def test_speak(text: str = "Hello, your system voice is working.") -> int:
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.settimeout(10)
     s.connect(str(sock))
-    s.sendall(f"INIT ttsctl 1.0\r\nSET SELF CLIENT_NAME \"ttsctl\"\r\nspeak\r\nDATA {text}\r\n.\r\n".encode())
+    s.sendall(f"INIT strongspeak 1.0\r\nSET SELF CLIENT_NAME \"strongspeak\"\r\nspeak\r\nDATA {text}\r\n.\r\n".encode())
     print(s.recv(4096).decode(errors="replace"))
     s.close()
     return 0

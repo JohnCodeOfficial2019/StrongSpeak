@@ -1,8 +1,8 @@
 """Curated Piper voice catalog (rhasspy/piper-voices on Hugging Face).
 
 All paths verified against the HF file tree (2026-12). Anything not listed:
-`ttsctl use <name> --url <onnx-url> [--json-url <url>]` or
-`ttsctl use <name> --file voice.onnx --json voice.onnx.json`
+`strongspeak use <name> --url <onnx-url> [--json-url <url>]` or
+`strongspeak use <name> --file voice.onnx --json voice.onnx.json`
 """
 
 BASE = "https://huggingface.co/rhasspy/piper-voices/resolve/main"
@@ -45,7 +45,7 @@ VOICES = {
     "lili":       ("Slovak female", False, "sk/sk_SK/lili/medium/sk_SK-lili-medium"),
 }
 
-MULTI_NOTE = "multi-speaker voice: add SPEAKER=<n> to ~/.config/ttsctl/config"
+MULTI_NOTE = "multi-speaker voice: add SPEAKER=<n> to ~/.config/strongspeak/config"
 
 
 def onnx_url(name):

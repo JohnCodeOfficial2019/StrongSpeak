@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# ttsctl-play — Piper TTS -> (optional RVC) -> PipeWire/Pulse playback.
+# strongspeak-play — Piper TTS -> (optional RVC) -> PipeWire/Pulse playback.
 # Called by speech-dispatcher's generic module (text arrives as $1).
-# Config: ~/.config/ttsctl/config (KEY=value). All knobs optional.
+# Config: ~/.config/strongspeak/config (KEY=value). All knobs optional.
 set -uo pipefail
 
 TEXT="${1:-$(cat)}"
 [ -z "${TEXT//[[:space:]]/}" ] && exit 0
 
-CFG="${TTSCTL_CONFIG:-$HOME/.config/ttsctl/config}"
+CFG="${STRONGSPEAK_CONFIG:-$HOME/.config/strongspeak/config}"
 [ -f "$CFG" ] && . "$CFG"
 
-VOICE_FILE="${VOICE_FILE:-$HOME/.local/share/ttsctl/voices/default.onnx}"
+VOICE_FILE="${VOICE_FILE:-$HOME/.local/share/strongspeak/voices/default.onnx}"
 PIPER="${PIPER_BIN:-}"
 if [ -z "$PIPER" ]; then
     PIPER="piper"
@@ -23,11 +23,11 @@ if [ -z "$PLAYER" ]; then
     for p in pw-play paplay aplay; do command -v "$p" >/dev/null 2>&1 && { PLAYER="$p"; break; }; done
 fi
 
-LOG="${TTSCTL_LOG:-$HOME/.local/state/ttsctl-play.log}"
+LOG="${STRONGSPEAK_LOG:-$HOME/.local/state/strongspeak-play.log}"
 log() { echo "$(date '+%H:%M:%S') $*" >>"$LOG" 2>/dev/null || true; }
 log "say: $TEXT"
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/ttsctl.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/strongspeak.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
 # ---- 1) Synthesize -----------------------------------------------------
@@ -88,7 +88,7 @@ if [ -n "${RVC_SOCKET:-}" ] && [ -S "$RVC_SOCKET" ]; then
     if RVC_SOCKET="$RVC_SOCKET" python3 - "$WORK/base.wav" "$WORK/conv.wav" <<'PYEOF'
 import json, os, socket, sys
 sock = os.environ.get("RVC_SOCKET") or os.path.join(
-    os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "ttsctl-rvc.sock")
+    os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "strongspeak-rvc.sock")
 try:
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.settimeout(120)
@@ -112,8 +112,8 @@ else
     cp "$OUT" "$FINAL"
 fi
 
-if [ -n "${TTSCTL_OUTPUT:-}" ]; then
-    cp "$FINAL" "$TTSCTL_OUTPUT" && log "done output=$TTSCTL_OUTPUT" || log "done output=FAIL"
+if [ -n "${STRONGSPEAK_OUTPUT:-}" ]; then
+    cp "$FINAL" "$STRONGSPEAK_OUTPUT" && log "done output=$STRONGSPEAK_OUTPUT" || log "done output=FAIL"
     exit 0
 fi
 

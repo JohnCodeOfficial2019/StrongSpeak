@@ -15,8 +15,8 @@ import socket
 import sys
 import threading
 
-BASE = os.path.expanduser("~/.local/share/ttsctl/rvc")
-SOCK_PATH = os.environ.get("TTSCTL_RVC_SOCKET", os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "ttsctl-rvc.sock"))
+BASE = os.path.expanduser("~/.local/share/strongspeak/rvc")
+SOCK_PATH = os.environ.get("STRONGSPEAK_RVC_SOCKET", os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "strongspeak-rvc.sock"))
 
 
 def load_conf():

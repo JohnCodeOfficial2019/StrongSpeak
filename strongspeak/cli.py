@@ -4,7 +4,7 @@ import sys
 
 def main(argv=None):
     ap = argparse.ArgumentParser(
-        prog="ttsctl",
+        prog="strongspeak",
         description="Change your system TTS voice. Linux: Piper via speech-dispatcher "
                     "(works with Discord/Vesktop). Windows: manage default SAPI5/OneCore voices.")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -13,7 +13,7 @@ def main(argv=None):
     sub.add_parser("voices", help="list bundled voice catalog")
     p = sub.add_parser("list", help="(windows) list installed system voices")
     p = sub.add_parser("use", help="download+set the default voice")
-    p.add_argument("voice", help="catalog name (see `ttsctl voices`), or Windows voice name")
+    p.add_argument("voice", help="catalog name (see `strongspeak voices`), or Windows voice name")
     p.add_argument("--url", help="custom .onnx url (linux)")
     p.add_argument("--json-url", help="custom .onnx.json url (linux)")
     p.add_argument("--file", help="local .onnx file (linux)")
@@ -40,7 +40,7 @@ def main(argv=None):
             from . import voices as cat
             for name, (label, _multi, _path) in cat.VOICES.items():
                 print(f"{name:12} {label}")
-            print("\ncustom: ttsctl use <name> --url https://.../voice.onnx --json-url ...json")
+            print("\ncustom: strongspeak use <name> --url https://.../voice.onnx --json-url ...json")
         elif args.cmd == "use":
             be.use_voice(args.voice, args.url, args.json_url, args.file, args.json_file)
         elif args.cmd == "restore":
@@ -50,13 +50,13 @@ def main(argv=None):
         elif args.cmd == "config":
             be.install_assets()
             be.set_config_key(args.key, args.value)
-            print(f"{args.key}={args.value} -> {be.ttsctl_cfg()}")
+            print(f"{args.key}={args.value} -> {be.strongspeak_cfg()}")
         elif args.cmd == "rvc":
             be.install_assets()
             from .rvc import guide
             guide(pth=args.pth)
         elif args.cmd == "list":
-            print("on Linux the active voice is in: ttsctl status")
+            print("on Linux the active voice is in: strongspeak status")
         else:
             ap.error("unknown command")
     elif sys.platform == "win32":
