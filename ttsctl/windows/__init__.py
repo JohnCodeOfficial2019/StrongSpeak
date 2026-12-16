@@ -83,18 +83,33 @@ def current_default():
 
 def set_default(query, speak=True):
     voices = list_voices()
-    q = query.lower().removesuffix(" desktop").strip() if hasattr(str, "removesuffix") else query.lower().replace(" desktop", "").strip()
-    match = [v for v in voices
-             if v["api"] == "onecore" and (
-                 q == v["name"].lower().replace(" desktop", "") or q == v["id"].lower())]
-    if not match:
+    q = query.lower().strip()
+    for suffix in (" desktop", " desktop voice"):
+        if q.endswith(suffix):
+            q = q[: -len(suffix)]
+
+    def rank(v):
+        name = v["name"].lower()
+        for suffix in (" desktop", " desktop voice"):
+            if name.endswith(suffix):
+                name = name[: -len(suffix)]
+        if q == name or q == v["id"].lower():
+            return 0
+        if name.startswith(q):
+            return 1
+        if q in name or q in v["id"].lower():
+            return 2
+        return 9
+
+    ranked = sorted(
+        [v for v in voices if v["api"] == "onecore" and rank(v) < 9], key=rank)
+    if not ranked:
         names = ", ".join(v["name"] for v in voices)
         raise SystemExit(f"voice '{query}' not found. Installed: {names}")
-    target = match[0]
+    target = ranked[0]
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, USER_PREF_KEY, 0,
                         winreg.KEY_SET_VALUE) as k:
         winreg.SetValueEx(k, PREF_VALUE, 0, winreg.REG_SZ, target["token"])
-    # verify by reading back
     got = current_default()
     if got != target["token"]:
         raise SystemExit(f"verification failed: registry now says {got!r}")
