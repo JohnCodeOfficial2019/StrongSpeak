@@ -13,8 +13,8 @@ def main(argv=None):
 
     sub.add_parser("status", aliases=["s"], help="show current configuration")
     sub.add_parser("voices", aliases=["v", "list"], help="list voices (linux: catalog, windows: installed)")
-    p = sub.add_parser("use", aliases=["u", "set"], help="set the default voice")
-    p.add_argument("voice", help="catalog name (see `ssp v`), or Windows voice name")
+    p = sub.add_parser("use", aliases=["u", "set", "add"], help="set the default voice (catalog name, URL, or huggingface.co repo)")
+    p.add_argument("voice", help="catalog name (see `ssp v`), https://...voice.onnx, or HF 'repo[/path]'")
     p.add_argument("--url", help="custom .onnx url (linux)")
     p.add_argument("--json-url", help="custom .onnx.json url (linux)")
     p.add_argument("--file", help="local .onnx file (linux)")
@@ -27,16 +27,25 @@ def main(argv=None):
     p.add_argument("value")
     p = sub.add_parser("rvc", help="(linux) show optional RVC voice-conversion setup")
     p.add_argument("--pth", help="RVC .pth model to wire up")
+    p = sub.add_parser("ui", aliases=["web"], help="open the voice browser UI in your browser")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--no-browser", action="store_true")
 
     args = ap.parse_args(argv)
     if args.cmd is None:
         args.cmd = "status"
     # argparse stores the alias the user typed; normalize to primary name
     args.cmd = {"s": "status", "v": "voices", "list": "voices",
-                "u": "use", "set": "use", "r": "restore",
-                "say": "test", "t": "test", "c": "config"}.get(args.cmd, args.cmd)
+                "u": "use", "set": "use", "r": "restore", "add": "use",
+                "say": "test", "t": "test", "c": "config",
+                "web": "ui"}.get(args.cmd, args.cmd)
     if args.cmd == "use" or args.cmd == "set":
         args.cmd = "use"
+
+    if args.cmd == "ui":
+        from .ui import serve
+        serve(port=args.port, open_browser=not args.no_browser)
+        return
 
     if sys.platform.startswith("linux"):
         from . import linux as be
@@ -47,9 +56,27 @@ def main(argv=None):
             from . import voices as cat
             for name, (label, _multi, _path) in cat.VOICES.items():
                 print(f"{name:12} {label}")
-            print("\ncustom: ssp use <name> --url https://.../voice.onnx --json-url ...json")
+            print("\ncustom: ssp add <name|https://.../voice.onnx|huggingface-repo>")
         elif args.cmd == "use":
-            be.use_voice(args.voice, args.url, args.json_url, args.file, args.json_file)
+            url, jurl = args.url, args.json_url
+            from .voices import VOICES as _cat
+            v = args.voice
+            if not url and not args.file and v not in _cat:
+                # smart resolve: direct .onnx URL or HuggingFace repo
+                from . import hf as _hf
+                if v.startswith("http"):
+                    url = v
+                    jurl = jurl or (v.split("?")[0] + ".json")
+                else:
+                    print(f"not in catalog - searching HuggingFace for '{v}' ...")
+                    pair = _hf.resolve(v)
+                    if not pair:
+                        sys.exit(f"'{v}' not in catalog and no piper voice found on HuggingFace.\n"
+                                 f"Try `ssp ui` to browse, or pass --url/--file.")
+                    url, jurl = pair
+                    print(f"found: {url}")
+            be.use_voice(v.rsplit("/", 1)[-1].replace(".onnx", "") or "custom",
+                         url, jurl, args.file, args.json_file)
         elif args.cmd == "restore":
             be.restore()
         elif args.cmd == "test":

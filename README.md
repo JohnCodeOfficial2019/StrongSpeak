@@ -43,6 +43,29 @@ ssp rvc --pth model.pth   # optional RVC conversion helper (linux)
 
 Short forms: `v`=voices, `u`=use, `say`/`t`=test, `c`=config, `r`=restore, `s`=status.
 
+### `ssp ui` — visual voice browser 🌐
+
+```bash
+ssp ui        # opens http://127.0.0.1:8765 in your browser
+```
+
+A local web page (nothing leaves your machine except model downloads):
+- **Built-in catalog** tab: filter 30+ Piper voices, ▶ preview in-browser (synthesized locally, nothing installed yet), Install = one click.
+- **Find community voices** tab: searches HuggingFace for Piper voice models by keyword (e.g. `japanese`, `german male`, `jokokeks`), lists every `.onnx` voice found in each repo with size/likes, preview + install from there.
+- **Tuning** tab: prosody knobs without editing files.
+- Test-through-system-voice button and full **Undo all** restore.
+
+### Adding custom models from the CLI
+
+`ssp add` resolves anything:
+```bash
+ssp add ryan                                  # built-in catalog
+ssp add https://example.com/my.onnx           # direct .onnx URL (+ .onnx.json next to it)
+ssp add myorg/my-piper-voice                  # HuggingFace repo (auto-finds the .onnx)
+ssp add myorg/my-piper-voice/path/to.voice    # specific file in a big repo
+ssp add local --file v.onnx --json v.onnx.json  # local files
+```
+
 On Windows the same verbs manage system voices:
 
 ```powershell
