@@ -59,6 +59,12 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", 0) or 0)
         return json.loads(self.rfile.read(n).decode() or "{}")
 
+    def _cache_dir(self):
+        from . import linux as be
+        d = be.data_dir() / "cache"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
     def _be(self):
         if sys.platform.startswith("linux"):
             from . import linux as be
@@ -76,7 +82,12 @@ class Handler(BaseHTTPRequestHandler):
             elif u.path == "/api/state":
                 self._send(200, self._state())
             elif u.path == "/api/search":
-                self._send(200, hf.search(q.get("q", [""])[0], lang=q.get("lang", [""])[0], sort=q.get("sort", ["best"])[0]))
+                try:
+                    cd = self._cache_dir()
+                except Exception:
+                    cd = None
+                self._send(200, hf.search(q.get("q", [""])[0], lang=q.get("lang", [""])[0],
+                                          sort=q.get("sort", ["best"])[0], cache_dir=cd))
             elif u.path == "/api/repo":
                 self._send(200, hf.voices_in_repo(q.get("repo", [""])[0]))
             else:
@@ -138,22 +149,45 @@ class Handler(BaseHTTPRequestHandler):
             st["win_default"] = str(be.current_default())
         return st
 
+    @staticmethod
+    def _cache_paths(murl):
+        """Same naming _preview uses, so a previewed model installs from cache."""
+        slug = abs(hash(murl)) % 10**8
+        name = murl.rsplit("/", 1)[-1]
+        from . import linux as be
+        cache = be.data_dir() / "cache"
+        return cache / f"{slug}-{name}", cache / f"{slug}-{name}.json"
+
     def _install(self, b, be):
         kind = b.get("kind")
         if not sys.platform.startswith("linux"):
             return self._win_set(b, be)
         if kind == "catalog":
-            be.use_voice(b["name"])
-        elif kind == "url":
-            be.use_voice(b.get("name", "custom"), url=b["url"], json_url=b["json_url"])
-        elif kind == "hf":
-            pair = (hf.pair_for(b["repo"], b["path"]) if b.get("path")
-                    else hf.resolve(b["repo"]))
-            if not pair:
-                raise SystemExit(f"no piper voice found in {b['repo']}")
-            be.use_voice(b.get("name", pair[2]), url=pair[0], json_url=pair[1])
+            from .voices import onnx_url as _ou
+            murl = _ou(b["name"])
+            onnx, jpath = self._cache_paths(murl)
+            if onnx.exists() and jpath.exists():
+                be.use_voice(b["name"], file=str(onnx), json_file=str(jpath))
+            else:
+                be.use_voice(b["name"])
         else:
-            raise SystemExit("bad install request")
+            if kind == "url":
+                murl, jurl = b["url"], b["json_url"]
+            elif kind == "hf":
+                pair = (hf.pair_for(b["repo"], b["path"]) if b.get("path")
+                        else hf.resolve(b["repo"]))
+                if not pair:
+                    raise SystemExit(f"no piper voice found in {b['repo']}")
+                murl, jurl = pair[0], pair[1]
+            else:
+                raise SystemExit("bad install request")
+            name = b.get("name", "custom")
+            onnx, jpath = self._cache_paths(murl)
+            if onnx.exists() and jpath.exists():
+                # already downloaded by preview -> install instantly
+                be.use_voice(name, file=str(onnx), json_file=str(jpath))
+            else:
+                be.use_voice(name, url=murl, json_url=jurl)
         return self._state()
 
     def _win_set(self, b, be):
@@ -184,8 +218,7 @@ class Handler(BaseHTTPRequestHandler):
             murl, jurl = b["url"], b["json_url"]
         else:
             raise SystemExit("bad preview request")
-        slug = abs(hash(murl)) % 10**8
-        onnx = cache / f"{slug}-{murl.rsplit(chr(47), 1)[-1]}"
+        onnx, _jp = self._cache_paths(murl)
         if not onnx.exists():
             for url, dest in ((murl, onnx), (jurl, cache / (onnx.name + ".json"))):
                 tmp = tempfile.NamedTemporaryFile(dir=cache, delete=False)
