@@ -15,16 +15,14 @@ import socket
 import sys
 import threading
 
-BASE = os.path.expanduser("~/.local/share/strongspeak/rvc")
+BASE = os.path.join(os.environ.get("XDG_DATA_HOME",
+               os.path.expanduser("~/.local/share")), "strongspeak", "rvc")
 SOCK_PATH = os.environ.get("STRONGSPEAK_RVC_SOCKET", os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "strongspeak-rvc.sock"))
 
 
-def load_conf():
-    conf = {"PITCH": "2", "INDEX_RATE": "0.4", "F0_METHOD": "rmvpe",
-            "VOICE": "Goku", "MODELS_DIR": os.path.join(BASE, "models"),
-            "RMS_MIX": "1.15", "PROTECT": "0.25"}
+def _merge(conf, path):
     try:
-        with open(os.path.join(BASE, "goku.conf")) as f:
+        with open(path) as f:
             for line in f:
                 line = line.strip()
                 if line and not line.startswith("#") and "=" in line:
@@ -32,6 +30,17 @@ def load_conf():
                     conf[k.strip()] = v.strip()
     except FileNotFoundError:
         pass
+
+
+def load_conf():
+    conf = {"PITCH": "2", "INDEX_RATE": "0.4", "F0_METHOD": "rmvpe",
+            "VOICE": "", "MODELS_DIR": os.path.join(BASE, "models"),
+            "RMS_MIX": "1.15", "PROTECT": "0.25"}
+    # legacy per-daemon conf first, then the shared `ssp config` file wins
+    _merge(conf, os.path.join(BASE, "rvc.conf"))
+    _merge(conf, os.path.join(BASE, "goku.conf"))
+    _merge(conf, os.path.join(os.environ.get("XDG_CONFIG_HOME",
+            os.path.expanduser("~/.config")), "strongspeak", "config"))
     return conf
 
 
@@ -42,6 +51,14 @@ def build_engine(conf):
     torch.load = lambda *a, **k: _orig_load(*a, **{**k, "weights_only": False})
 
     from rvc_python.infer import RVCInference
+    if not conf["VOICE"]:
+        # no `ssp config VOICE x` yet -> first model in the folder wins
+        mods = sorted(m for m in os.listdir(conf["MODELS_DIR"])
+                      if os.path.isdir(os.path.join(conf["MODELS_DIR"], m))) if os.path.isdir(conf["MODELS_DIR"]) else []
+        if not mods:
+            raise SystemExit("no models in " + conf["MODELS_DIR"] +
+                             " - train one:  ssp train MyVoice <clips/>")
+        conf["VOICE"] = mods[0]
     eng = RVCInference(models_dir=conf["MODELS_DIR"], device="cpu")
     eng.load_model(conf["VOICE"])
     eng.set_params(
@@ -64,6 +81,7 @@ def main():
         return
 
     eng = build_engine(conf)
+    eng_voice = [conf["VOICE"]]
     lock = threading.Lock()
 
     try:
@@ -83,6 +101,11 @@ def main():
                 try:
                     req = json.loads(conn.recv(65536).decode())
                     conf_now = load_conf()  # hot-reapply tuning knobs
+                    with lock:
+                        if conf_now["VOICE"] and conf_now["VOICE"] != eng_voice[0] \
+                                and os.path.exists(os.path.join(conf_now["MODELS_DIR"], conf_now["VOICE"])):
+                            eng.load_model(conf_now["VOICE"])  # hot-swap trained voice
+                            eng_voice[0] = conf_now["VOICE"]
                     eng.set_params(
                         f0up_key=int(conf_now["PITCH"]),
                         f0method=conf_now["F0_METHOD"],

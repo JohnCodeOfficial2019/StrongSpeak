@@ -27,6 +27,11 @@ def main(argv=None):
     p.add_argument("value")
     p = sub.add_parser("rvc", help="(linux) show optional RVC voice-conversion setup")
     p.add_argument("--pth", help="RVC .pth model to wire up")
+    p = sub.add_parser("train", help="prep clips for training your own RVC voice / --finish a trained model")
+    p.add_argument("name", help="voice name (no spaces)")
+    p.add_argument("inputs", nargs="*", help="folder or audio files of the character speaking")
+    p.add_argument("--finish", action="store_true",
+                   help="install trained .pth/.index from Colab and wire it up")
     p = sub.add_parser("ui", aliases=["web"], help="open the voice browser UI in your browser")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-browser", action="store_true")
@@ -40,10 +45,17 @@ def main(argv=None):
     args.cmd = {"s": "status", "v": "voices", "list": "voices",
                 "u": "use", "set": "use", "r": "restore", "add": "use",
                 "say": "test", "t": "test", "c": "config",
-                "web": "ui"}.get(args.cmd, args.cmd)
+                "web": "ui", "fin": "train"}.get(args.cmd, args.cmd)
     if args.cmd == "use" or args.cmd == "set":
         args.cmd = "use"
 
+    if args.cmd == "train":
+        from . import train as tr
+        if args.finish:
+            tr.finish(args.name, args.inputs)
+        else:
+            tr.start(args.name, args.inputs)
+        return
     if args.cmd == "ui":
         from .ui import serve
         serve(port=args.port, open_browser=not args.no_browser, lan=args.lan)
