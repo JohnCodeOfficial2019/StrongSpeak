@@ -275,6 +275,10 @@ def restore() -> None:
     if d.exists():
         d.unlink()
         _run(["systemctl", "--user", "daemon-reload"])
+    wrapper = Path.home() / ".local" / "bin" / "strongspeak-play"
+    if wrapper.exists() and "strongspeak" in wrapper.read_text(errors="ignore")[:600]:
+        wrapper.unlink()
+        print("removed strongspeak-play wrapper")
     restart_speechd()
     print("speech-dispatcher restored to defaults.")
 
