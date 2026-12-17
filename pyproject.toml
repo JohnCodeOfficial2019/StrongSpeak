@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "strongspeak"
-version = "0.5.0"
+version = "0.6.0"
 description = "Change your system TTS voice: Piper voices on Linux (speech-dispatcher, incl. Chromium/Discord), default voices on Windows (SAPI5/OneCore)"
 readme = "README.md"
 requires-python = ">=3.8"

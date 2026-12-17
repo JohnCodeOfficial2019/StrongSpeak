@@ -57,6 +57,20 @@ A local web page (nothing leaves your machine except model downloads):
 - **Tuning** tab: prosody knobs without editing files.
 - Test-through-system-voice button and full **Undo all** restore.
 
+### `ssp app` — native desktop window 🖥️
+
+```bash
+cd electron && npm install     # one-time, in the source checkout
+ssp app                        # opens a real StrongSpeak window
+```
+
+Same UI, real application: its own window (Electron shell) that spawns `ssp ui`
+as a private local server — no browser needed (works even where browsers block
+localhost). `electron/package.json` `npm run dist` builds an AppImage; install
+it on your PATH as `strongspeak-app` and `ssp app` (or the AppImage itself)
+launches the window directly. Without the shell, `ssp app` prints the setup
+line and falls back to the browser UI.
+
 ### Want a character voice nobody made yet?
 
 See **[TRAINING.md](TRAINING.md)** — a beginner recipe for training your own
