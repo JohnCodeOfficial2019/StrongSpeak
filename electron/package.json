@@ -6,9 +6,14 @@
   "main": "main.js",
   "license": "MIT",
   "private": true,
+  "author": "Dominic Ai / Hermes",
   "scripts": {
     "start": "electron . --no-sandbox",
     "dist": "electron-builder --linux AppImage"
+  },
+  "devDependencies": {
+    "electron": "^45.8.0",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "com.strongspeak.app",
@@ -26,9 +31,5 @@
     }
   },
   "keywords": [],
-  "type": "commonjs",
-  "dependencies": {
-    "electron": "^45.8.0",
-    "electron-builder": "^26.18.0"
-  }
+  "type": "commonjs"
 }

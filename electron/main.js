@@ -24,11 +24,12 @@ function serverUp() {
 
 async function ensureServer() {
   if (await serverUp()) return true; // an `ssp ui` is already running — attach
+  console.log("ssp-app: spawning", SSP, "ui --no-browser --port", PORT);
   server = spawn(SSP, ["ui", "--no-browser", "--port", String(PORT)], {
     stdio: "ignore",
     detached: false,
   });
-  server.on("error", () => { /* surfaced by the readiness loop below */ });
+  server.on("error", (e) => console.log("ssp-app: spawn error", e.message));
   for (let i = 0; i < 80; i++) {
     if (await serverUp()) return true;
     if (server.exitCode !== null) break;
